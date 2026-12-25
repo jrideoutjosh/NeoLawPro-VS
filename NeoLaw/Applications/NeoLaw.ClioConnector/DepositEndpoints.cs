@@ -45,6 +45,8 @@ public static class DepositEndpoints
             return json is null ? Results.NotFound() : Results.Content(json, "application/json");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return Results.StatusCode(499); }
+        catch (PostgresException ex) when (ex.SqlState == "28000" && ex.MessageText == "Deposit session invalid.") { return Results.Unauthorized(); }
+        catch (PostgresException ex) when (ex.SqlState == "42501" && ex.MessageText == "Deposit authorization denied.") { return Results.StatusCode(403); }
         catch (Exception ex)
         {
             logs.CreateLogger("NeoLaw.Deposits").LogWarning("Deposit read failed: {Kind} / {SqlState}", ex.GetType().Name, (ex as PostgresException)?.SqlState);
@@ -61,7 +63,7 @@ public static class DepositEndpoints
             if (!Allowed(http, cfg, development, out var cs)) return Results.StatusCode(403);
             if (!ValidFund(fund) || (afterReceipt.HasValue != afterLine.HasValue) || afterReceipt is <= 0 || afterLine is <= 0)
                 return Results.BadRequest("Specify Trust or Operating and, optionally, both cursor values.");
-            return await ReadAsync(cs, "SELECT neolaw.pos_deposit_pending_v1(@fund,@r,@l)::text", p =>
+            return await ReadAsync(cs, "SELECT neolaw.pos_deposit_pending_attributed_v1(@fund,@r,@l)::text", p =>
             {
                 p.AddWithValue("fund", fund);
                 p.AddWithValue("r", afterReceipt ?? 0L);
@@ -72,24 +74,29 @@ public static class DepositEndpoints
         {
             if (!Allowed(http, cfg, development, out var cs)) return Results.StatusCode(403);
             if (before is <= 0) return Results.BadRequest();
-            return await ReadAsync(cs, "SELECT neolaw.pos_deposit_history_v1(@before)::text", p =>
+            return await ReadAsync(cs, "SELECT neolaw.pos_deposit_history_attributed_v1(@before)::text", p =>
                 p.AddWithValue("before", NpgsqlDbType.Bigint, (object?)before ?? DBNull.Value), logs, ct);
         });
         app.MapGet("/pos/deposits/{id:long}", async (long id, HttpContext http, IConfiguration cfg, ILoggerFactory logs, CancellationToken ct) =>
         {
             if (!Allowed(http, cfg, development, out var cs)) return Results.StatusCode(403);
             if (id <= 0) return Results.BadRequest();
-            return await ReadAsync(cs, "SELECT neolaw.pos_deposit_document_v1(@id)::text", p => p.AddWithValue("id", id), logs, ct);
+            return await ReadAsync(cs, "SELECT neolaw.pos_deposit_document_attributed_v1(@id)::text", p => p.AddWithValue("id", id), logs, ct);
         });
         app.MapGet("/pos/deposits/by-key/{key:guid}", async (Guid key, HttpContext http, IConfiguration cfg, ILoggerFactory logs, CancellationToken ct) =>
         {
             if (!Allowed(http, cfg, development, out var cs)) return Results.StatusCode(403);
             if (key == Guid.Empty) return Results.BadRequest();
-            return await ReadAsync(cs, "SELECT neolaw.pos_deposit_by_key_v1(@key)::text", p => p.AddWithValue("key", key), logs, ct);
+            var digest = AuthEndpoints.ReceiptSessionDigest(http);
+            if (digest is null) return Results.Unauthorized();
+            return await ReadAsync(cs, "SELECT neolaw.pos_deposit_by_key_authenticated_v1(@digest,@key)::text", p => { p.AddWithValue("digest", NpgsqlDbType.Bytea, digest); p.AddWithValue("key", key); }, logs, ct);
         });
         app.MapPost("/pos/deposits/finalize", async (FinalizeRequest request, HttpContext http, IConfiguration cfg, ILoggerFactory logs, CancellationToken ct) =>
         {
             if (!Allowed(http, cfg, development, out var cs)) return Results.StatusCode(403);
+            if (!AuthEndpoints.OwnsDraft(http, request.WorkstationUser)) return Results.StatusCode(403);
+            var digest = AuthEndpoints.ReceiptSessionDigest(http);
+            if (digest is null) return Results.Unauthorized();
             if (request.RequestKey == Guid.Empty || !ValidFund(request.Fund) || request.DepositDate == default ||
                 (request.Reference?.Length ?? 0) > 200 || string.IsNullOrWhiteSpace(request.WorkstationUser) || request.WorkstationUser.Length > 300 ||
                 request.Selection.ValueKind != JsonValueKind.Array || request.Selection.GetArrayLength() is < 1 or > 200)
@@ -101,7 +108,8 @@ public static class DepositEndpoints
                 await using var db = new NpgsqlConnection(cs);
                 await db.OpenAsync(ct);
                 await using var tx = await db.BeginTransactionAsync(ct);
-                await using var cmd = new NpgsqlCommand("SELECT neolaw.pos_finalize_deposit_v1(@key,@fund,@date,@ref,@owner,@selection)::text", db, tx) { CommandTimeout = 20 };
+                await using var cmd = new NpgsqlCommand("SELECT neolaw.pos_finalize_deposit_authenticated_v1(@digest,@key,@fund,@date,@ref,@owner,@selection)::text", db, tx) { CommandTimeout = 20 };
+                cmd.Parameters.AddWithValue("digest", NpgsqlDbType.Bytea, digest);
                 cmd.Parameters.AddWithValue("key", request.RequestKey);
                 cmd.Parameters.AddWithValue("fund", request.Fund);
                 cmd.Parameters.AddWithValue("date", NpgsqlDbType.Date, request.DepositDate);
@@ -117,6 +125,8 @@ public static class DepositEndpoints
             { return Results.Problem("Invalid selection, identifier or deposit date.", statusCode: 422); }
             catch (PostgresException ex) when (ex.SqlState is "55000" or "23505")
             { return Results.Problem("Deposit request conflicts with an existing group or an ineligible instrument. Check this request key and refresh the list before proceeding.", statusCode: 409); }
+            catch (PostgresException ex) when (ex.SqlState == "28000" && ex.MessageText == "Deposit session invalid.") { return Results.Unauthorized(); }
+            catch (PostgresException ex) when (ex.SqlState == "42501" && ex.MessageText == "Deposit authorization denied.") { return Results.StatusCode(403); }
             catch (Exception ex)
             {
                 logs.CreateLogger("NeoLaw.Deposits").LogWarning("Deposit finalization not confirmed: {Kind} / {SqlState}", ex.GetType().Name, (ex as PostgresException)?.SqlState);

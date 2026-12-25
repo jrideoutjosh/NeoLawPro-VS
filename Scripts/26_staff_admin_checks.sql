@@ -1,0 +1,30 @@
+BEGIN;
+DO $$
+DECLARE a bigint; i bigint; v bigint; clerk_id bigint; clerk_identity bigint; clerk_version bigint; ad bytea:=sha256(convert_to(gen_random_uuid()::text,'UTF8')); cd bytea:=sha256(convert_to(gen_random_uuid()::text,'UTF8')); h text; u text:='test_'||replace(gen_random_uuid()::text,'-',''); result jsonb;
+BEGIN
+ IF current_database()<>'neolaw_test' THEN RAISE EXCEPTION 'neolaw_test required'; END IF;
+ SELECT s.staff_id,ident.identity_id,s.auth_version,c.password_hash INTO STRICT a,i,v,h FROM neolaw_auth.staff s JOIN neolaw_auth.identities ident USING(staff_id) JOIN neolaw_auth.local_credentials c USING(identity_id) JOIN neolaw_auth.staff_roles sr USING(staff_id) WHERE s.active AND ident.active AND ident.provider='local' AND sr.role_code='administrator' AND NOT c.must_change_password ORDER BY s.staff_id LIMIT 1;
+ PERFORM neolaw_auth.issue_verified_session_v1(i,v,ad,'SQL_TEST');
+ result:=neolaw_auth.staff_admin_v1(ad,'create',0,u,'Synthetic clerk','clerk',h); clerk_id:=(result->>'staffId')::bigint;
+ SELECT ident.identity_id,s.auth_version INTO clerk_identity,clerk_version FROM neolaw_auth.identities ident JOIN neolaw_auth.staff s USING(staff_id) WHERE s.staff_id=clerk_id;
+ PERFORM neolaw_auth.issue_verified_session_v1(clerk_identity,clerk_version,cd,'SQL_TEST');
+ BEGIN PERFORM neolaw_auth.staff_admin_v1(cd,'list',0,'','','',''); RAISE EXCEPTION 'Clerk improperly authorized'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM neolaw_auth.staff_admin_v1(ad,'disable',a,'','','',''); RAISE EXCEPTION 'Self disable allowed'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ IF jsonb_array_length(neolaw_auth.staff_admin_v1(ad,'list',0,'','','',''))<2 THEN RAISE EXCEPTION 'Missing staff'; END IF;
+ PERFORM neolaw_auth.staff_admin_v1(ad,'role',clerk_id,'','','supervisor','');
+ IF neolaw_auth.session_info_v1(cd) IS NOT NULL THEN RAISE EXCEPTION 'Role change did not revoke'; END IF;
+ PERFORM neolaw_auth.staff_admin_v1(ad,'disable',clerk_id,'','','','');
+ IF (SELECT active FROM neolaw_auth.staff WHERE staff_id=clerk_id) THEN RAISE EXCEPTION 'Disable failed'; END IF;
+ PERFORM neolaw_auth.staff_admin_v1(ad,'enable',clerk_id,'','','','');
+ PERFORM neolaw_auth.staff_admin_v1(ad,'reset',clerk_id,'','','',h);
+ SELECT auth_version INTO clerk_version FROM neolaw_auth.staff WHERE staff_id=clerk_id;
+ cd:=sha256(convert_to(gen_random_uuid()::text,'UTF8'));
+ PERFORM neolaw_auth.issue_verified_session_v1(clerk_identity,clerk_version,cd,'SQL_TEST');
+ IF neolaw_auth.self_password_v1(cd,i,v,h) THEN RAISE EXCEPTION 'Cross identity password change allowed'; END IF;
+ IF NOT neolaw_auth.self_password_v1(cd,clerk_identity,clerk_version,h) THEN RAISE EXCEPTION 'Self change failed'; END IF;
+ IF neolaw_auth.session_info_v1(cd) IS NOT NULL THEN RAISE EXCEPTION 'Password change did not revoke'; END IF;
+ IF has_table_privilege('neolaw_importer','neolaw_auth.local_credentials','SELECT') THEN RAISE EXCEPTION 'Direct hash access'; END IF;
+ RAISE NOTICE 'PASS: staff creation, permission denial, self protection, roles, disable/enable, reset, self change and session revocation';
+END $$;
+ROLLBACK;
+SELECT current_database(),count(*) AS staff_count FROM neolaw_auth.staff;

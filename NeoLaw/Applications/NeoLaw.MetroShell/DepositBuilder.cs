@@ -25,7 +25,7 @@ public partial class MainWindow
         if (!RequireConnector("Deposit Builder")) return;
         try
         {
-            var window = new DepositBuilderWindow(Environment.MachineName + "|" + Environment.UserDomainName + "|" + Environment.UserName) { Owner = this };
+            var window = new DepositBuilderWindow(TickXLogin.DraftScope) { Owner = this };
             NeoLaw.SharedUI.NeoLawWindowTheme.Attach(window);
             window.ShowDialog();
         }
@@ -38,14 +38,17 @@ public partial class MainWindow
 }
 
 internal sealed record DepositInstrument(long ReceiptId, int LineNo, long ReceiptNumber, DateOnly ReceiptDate,
-    string ClientName, string Method, decimal Amount, string Reference, string Payer, bool ThirdParty, string Attorneys, string? Fund = null)
+    string ClientName, string Method, decimal Amount, string Reference, string Payer, bool ThirdParty, string Attorneys, string? Fund = null, string? PostedBy = null)
 {
+    public string PostedByLabel => PostedBy ?? "—";
     public string ReceiptLabel => $"{ReceiptNumber:000000} / {LineNo}";
     public string DateLabel => ReceiptDate.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture);
 }
 internal sealed record DepositPage<T>(bool TestOnly, T[] Items);
-internal sealed record DepositHistory(long GroupId, DateOnly DepositDate, string Fund, string Reference, int InstrumentCount, decimal Total)
+internal sealed record DepositHistory(long GroupId, DateOnly DepositDate, string Fund, string Reference, int InstrumentCount, decimal Total, string? PreparedBy = null, string? VerifiedBy = null)
 {
+    public string PreparedByLabel => PreparedBy ?? "—";
+    public string VerifiedByLabel => VerifiedBy ?? "—";
     public string GroupLabel => $"{(Fund == "Trust" ? "TD" : "OD")}-{GroupId:000000}";
     public string DateLabel => DepositDate.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture);
 }
@@ -54,7 +57,7 @@ internal sealed record DepositRequest(Guid RequestKey, string Fund, DateOnly Dep
 internal sealed record DepositReply(long GroupId, Guid RequestKey, string Status, bool TestOnly);
 internal sealed record DepositDocument(long GroupId, Guid RequestKey, string Fund, DateOnly DepositDate, DateTimeOffset PreparedAt,
     string Reference, string WorkstationUser, string Status, bool TestOnly, int InstrumentCount, int ReceiptCount,
-    decimal CashTotal, decimal CheckTotal, decimal Total, DepositInstrument[] Items)
+    decimal CashTotal, decimal CheckTotal, decimal Total, DepositInstrument[] Items, string? PreparedBy = null, string? VerifiedBy = null)
 {
     public string GroupLabel => $"{(Fund == "Trust" ? "TD" : "OD")}-{GroupId:000000}";
     internal void Validate()
@@ -79,8 +82,9 @@ internal sealed class DepositBuilderWindow : Window
 {
     private static readonly HttpClient Http = new(TickXLogin.CreateProtectedHandler()) { BaseAddress = new Uri("http://127.0.0.1:8765"), Timeout = TimeSpan.FromSeconds(45) };
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NeoLaw", "MetroShell", "TestDeposits");
-    private static string PendingFile => Path.Combine(Root, "pending.json");
+    private static string LegacyRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NeoLaw", "MetroShell", "TestDeposits");
+    private string Root => Path.Combine(LegacyRoot, _owner.Replace(':', '-'));
+    private string PendingFile => Path.Combine(Root, "pending.json");
     private readonly string _owner;
     private FileStream? _lease;
     private DepositRequest? _pending;
@@ -116,10 +120,10 @@ internal sealed class DepositBuilderWindow : Window
         var buttons = new WrapPanel(); foreach (var b in new[] { _refresh, _next, _all, _clear, _finalize, _recover }) buttons.Children.Add(b); controls.Children.Add(buttons);
         controls.Children.Add(new TextBlock { Text = "Select rows with Ctrl/Shift, or select this page. Changing pages clears the selection. Maximum 200 instruments per group.", Foreground = Brushes.Black, TextWrapping = TextWrapping.Wrap });
         _totals.Foreground = Brushes.DarkGreen; controls.Children.Add(_totals); DockPanel.SetDock(controls, Dock.Top); builder.Children.Add(controls);
-        Col(_available, "Receipt / line", "ReceiptLabel", 100); Col(_available, "Received", "DateLabel", 90); Col(_available, "Client", "ClientName", 180); Col(_available, "Attorney", "Attorneys", 80); Col(_available, "Method", "Method", 110); Col(_available, "Payer", "Payer", 140); Col(_available, "Reference", "Reference", 100); Col(_available, "Amount", "Amount", 100, "C2"); builder.Children.Add(_available);
+        Col(_available, "Receipt / line", "ReceiptLabel", 100); Col(_available, "Received", "DateLabel", 90); Col(_available, "Client", "ClientName", 180); Col(_available, "Attorney", "Attorneys", 80); Col(_available, "Posted by", "PostedByLabel", 120); Col(_available, "Method", "Method", 110); Col(_available, "Payer", "Payer", 140); Col(_available, "Reference", "Reference", 100); Col(_available, "Amount", "Amount", 100, "C2"); builder.Children.Add(_available);
         tabs.Items.Add(new TabItem { Header = "Prepare deposit", Content = builder });
         var history = new DockPanel { Margin = new Thickness(8) }; var historyButtons = new WrapPanel(); foreach (var b in new[] { _historyRefresh, _older, _preview }) historyButtons.Children.Add(b); DockPanel.SetDock(historyButtons, Dock.Top); history.Children.Add(historyButtons);
-        Col(_history, "Group", "GroupLabel", 125); Col(_history, "Date", "DateLabel", 110); Col(_history, "Fund", "Fund", 100); Col(_history, "Reference", "Reference", 260); Col(_history, "Instruments", "InstrumentCount", 100); Col(_history, "Total", "Total", 110, "C2"); history.Children.Add(_history); tabs.Items.Add(new TabItem { Header = "Prepared deposit history", Content = history });
+        Col(_history, "Group", "GroupLabel", 125); Col(_history, "Date", "DateLabel", 110); Col(_history, "Fund", "Fund", 100); Col(_history, "Reference", "Reference", 150); Col(_history, "Prepared by", "PreparedByLabel", 120); Col(_history, "Verified by", "VerifiedByLabel", 120); Col(_history, "Instruments", "InstrumentCount", 100); Col(_history, "Total", "Total", 110, "C2"); history.Children.Add(_history); tabs.Items.Add(new TabItem { Header = "Prepared deposit history", Content = history });
         _available.SelectionChanged += (_, _) => Update(); _history.SelectionChanged += (_, _) => Update(); _date.SelectedDateChanged += (_, _) => Update();
         _fund.SelectionChanged += async (_, _) => { if (_loaded && !_busy && _pending == null && !_recoveryFault) await Run(() => LoadPending(false)); };
         _refresh.Click += async (_, _) => await Run(() => LoadPending(false)); _next.Click += async (_, _) => await Run(() => LoadPending(true));
@@ -154,6 +158,8 @@ internal sealed class DepositBuilderWindow : Window
     {
         try
         {
+            if (!_owner.StartsWith("staff:", StringComparison.Ordinal) || !long.TryParse(_owner[6..], out var staffId) || staffId <= 0) throw new InvalidDataException("Invalid staff scope");
+            if (File.Exists(Path.Combine(LegacyRoot, "pending.json"))) { _recoveryFault = true; _status.Text = "Unresolved legacy deposit recovery. Administrator review required before preparing deposits. Do not delete the recovery file."; return; }
             Directory.CreateDirectory(Root); _lease = new FileStream(Path.Combine(Root, "session.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             if (File.Exists(PendingFile))
             {

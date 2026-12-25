@@ -13,16 +13,16 @@ using Microsoft.Win32;
 
 namespace NeoLaw.MetroShell;
 
-internal sealed record DepositCashCount(decimal Currency, decimal Coins, DateTimeOffset VerifiedAt, string WorkstationUser);
-internal sealed record DepositAck(long DocumentId, string Filename, string MediaType, int Size, string Sha256, DateTimeOffset UploadedAt, string WorkstationUser)
+internal sealed record DepositCashCount(decimal Currency, decimal Coins, DateTimeOffset VerifiedAt, string WorkstationUser, string? VerifiedBy = null);
+internal sealed record DepositAck(long DocumentId, string Filename, string MediaType, int Size, string Sha256, DateTimeOffset UploadedAt, string WorkstationUser, string? UploadedBy = null)
 {
-    public string Label => $"{Filename} · {Size:N0} bytes · {UploadedAt.ToLocalTime():g}";
+    public string Label => $"{Filename} · {Size:N0} bytes · {UploadedAt.ToLocalTime():g} · Uploaded by {UploadedBy ?? "—"}";
 }
 internal sealed record DepositEvidenceState(long GroupId, Guid RequestKey, bool TestOnly, DepositCashCount? CashCount, DepositAck[] Documents);
 internal static class DepositEvidence
 {
     private static readonly HttpClient Http = new(TickXLogin.CreateProtectedHandler()) { BaseAddress = new Uri("http://127.0.0.1:8765"), Timeout = TimeSpan.FromSeconds(60) };
-    private static string Owner => Environment.MachineName + "|" + Environment.UserDomainName + "|" + Environment.UserName;
+    private static string Owner => TickXLogin.DraftScope;
     private static string PathFor(DepositDocument doc) => $"/pos/deposits/{doc.GroupId}";
     private static DepositEvidenceState Validate(DepositDocument doc, DepositEvidenceState? state)
     {
@@ -50,7 +50,7 @@ internal static class DepositEvidence
         var list = new ListBox { DisplayMemberPath = "Label" }; panel.Children.Add(list); win.Content = panel;
         bool busy = false, loaded = false;
         void Enable() { refresh.IsEnabled = !busy; attach.IsEnabled = !busy && loaded; save.IsEnabled = !busy && loaded && list.SelectedItem is DepositAck; close.IsEnabled = !busy; }
-        void Apply(DepositEvidenceState state) { list.ItemsSource = state.Documents; loaded = true; status.Text = $"{state.Documents.Length} stored document(s). " + (state.CashCount is null ? "Cash count not saved." : "Cash count recorded."); }
+        void Apply(DepositEvidenceState state) { list.ItemsSource = state.Documents; loaded = true; status.Text = $"{state.Documents.Length} stored document(s). " + (state.CashCount is null ? "Cash count not saved." : "Cash count recorded · Verified by " + (state.CashCount.VerifiedBy ?? "—") + "."); }
         async Task Run(Func<Task> work) { if (busy) return; busy = true; Enable(); try { await work(); } catch (Exception ex) { loaded = false; status.Text = "Operation not confirmed. Refresh before retrying. " + ex.GetType().Name; } finally { busy = false; Enable(); } }
         list.SelectionChanged += (_, _) => Enable(); win.Closing += (_, e) => { if (busy) e.Cancel = true; }; close.Click += (_, _) => win.Close();
         refresh.Click += async (_, _) => await Run(async () => Apply(await Load(doc)));
