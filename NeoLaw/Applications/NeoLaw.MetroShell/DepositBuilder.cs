@@ -22,6 +22,7 @@ public partial class MainWindow
     private void OpenDepositBuilder_Click(object sender, RoutedEventArgs e)
     {
         if (_postingBusy || _pendingPosting is not null || _draftTransition) return;
+        if (!RequireConnector("Deposit Builder")) return;
         try
         {
             var window = new DepositBuilderWindow(Environment.MachineName + "|" + Environment.UserDomainName + "|" + Environment.UserName) { Owner = this };

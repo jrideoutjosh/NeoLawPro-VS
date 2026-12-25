@@ -265,6 +265,7 @@ public partial class MainWindow
     private async void ReceiptHistory_Click(object sender, RoutedEventArgs e)
     {
         if (_postingBusy || _pendingPosting is not null || _draftTransition) return;
+        if (!RequireConnector("Receipt Browse")) return;
         var window = new Window
         {
             Owner = this,

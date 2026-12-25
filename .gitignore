@@ -424,3 +424,32 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Local configuration and secrets
+appsettings.Development.json
+appsettings.Local.json
+appsettings.Production.json
+.env
+.env.*
+!.env.example
+secrets.json
+*.pfx
+*.p12
+*.key
+
+# Database backups and exports
+*.bak
+*.backup
+*.dump
+*.sql.gz
+
+# Runtime data and financial recovery
+pending.json
+session.lock
+TestPosting/
+TestDeposits/
+TestCorrections/
+
+# Local diagnostics
+*.log
+logs/

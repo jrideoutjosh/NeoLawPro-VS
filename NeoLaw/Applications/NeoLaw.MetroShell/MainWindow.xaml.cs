@@ -807,6 +807,7 @@ public partial class MainWindow : Window
     private async void RequestClearReceipt()
     {
         if (!_postingInitialized || _postingBusy || _pendingPosting is not null || _draftTransition) return;
+        if ((_draftKey.HasValue || _selectedClientId.HasValue) && !RequireConnector("Clear receipt")) return;
         if (_selectedClientId.HasValue || _allocations.Count > 0 || _tenders.Count > 0 || HasTenderInput || HasAllocationInput || !string.IsNullOrWhiteSpace(MemoInput.Text))
         {
             if (!ShowMetroMessage("Clear Receipt", "Discard this draft and all of its entries? A saved draft will be retained as discarded, not posted.", true))
@@ -989,6 +990,7 @@ public partial class MainWindow : Window
         _clientSearch?.Cancel();
         var query = ClientInput.Text.Trim();
         if (query.Length < 2) { ClientPopup.IsOpen = false; return; }
+        if (!RequireConnector("Client lookup", false)) { ClientPopup.IsOpen = false; return; }
         var cts = _clientSearch = new CancellationTokenSource();
         try
         {
@@ -1056,6 +1058,7 @@ public partial class MainWindow : Window
         MatterPopup.IsOpen = false;
         MatterResults.ItemsSource = null;
         if (!_selectedClientId.HasValue) return;
+        if (!RequireConnector("Matter lookup", false)) return;
 
         var cts = _matterSearch = new CancellationTokenSource();
         try
@@ -1152,6 +1155,7 @@ public partial class MainWindow : Window
 
     private async void MatterDropDown_Click(object sender, RoutedEventArgs e)
     {
+        if (!RequireConnector("Matter lookup")) return;
         if (!_selectedClientId.HasValue)
         {
             StatusText.Text = "Select a client before choosing a matter.";
@@ -1371,6 +1375,17 @@ public partial class MainWindow : Window
         RefreshDraftState();
     }
 
+    // A cached readiness check is a UI convenience, not authorization.
+    // Protected requests still validate the session and handle transport failures.
+    private bool RequireConnector(string operation, bool showDialog = true)
+    {
+        if (_serviceReady && !_healthLifetime.IsCancellationRequested) return true;
+        const string message = "NeoLaw services are unavailable. Restore the connector and wait for Connected, then retry. Existing work has been retained.";
+        StatusText.Text = operation + " unavailable · connector not ready";
+        if (showDialog) ShowMetroMessage(operation, message);
+        return false;
+    }
+
     private void RefreshDraftState()
     {
         RefreshPostingControls();
@@ -1560,10 +1575,11 @@ public partial class MainWindow : Window
             ShowMetroMessage("Recover draft", "Clear the current draft before recovering another one.");
             return;
         }
-        await OfferRecoveryAsync();
+        if (!RequireConnector("Recover draft")) return;
+        await OfferRecoveryAsync(interactive: true);
     }
 
-    private async Task OfferRecoveryAsync()
+    private async Task OfferRecoveryAsync(bool interactive = false)
     {
         if (_draftTransition || _selectedClientId.HasValue || HasTenderInput || HasAllocationInput || !string.IsNullOrWhiteSpace(MemoInput.Text)) return;
         if (_attorneys.Count == 0)
@@ -1575,7 +1591,7 @@ public partial class MainWindow : Window
         try
         {
             var rows = await DirectoryHttp.GetFromJsonAsync<List<SavedDraft>>("/pos/drafts?owner=" + Uri.EscapeDataString(DraftOwner)) ?? [];
-            if (rows.Count == 0) { StatusText.Text = "No incomplete drafts found for this workstation user."; return; }
+            if (rows.Count == 0) { StatusText.Text = "No incomplete drafts found for the signed-in staff member."; return; }
             var panel = new StackPanel();
             panel.Children.Add(DialogText("Select an incomplete receipt to continue."));
             var list = new ListBox { Background = MakeBrush("#19273B"), Foreground = MakeBrush("#E7EDF5"), BorderBrush = MakeBrush("#344760"), MaxHeight = 220, MinHeight = 90, Margin = new Thickness(0, 4, 0, 0) };
@@ -1610,7 +1626,12 @@ public partial class MainWindow : Window
             if (saved.CreatedAt.ToLocalTime().Date < DateTime.Today)
                 ShowMetroMessage("Overnight draft", "This draft was created on an earlier date. Review the payment and allocation before proceeding. It has not been posted.");
         }
-        catch (Exception ex) { ReportDraftFailure(ex); }
+        catch (Exception ex)
+        {
+            ReportDraftFailure(ex);
+            if (interactive)
+                ShowMetroMessage("Recover draft", "Draft recovery could not be completed. Check the connector and session, then retry. No new receipt has been posted.");
+        }
         finally { IsEnabled = true; _draftTransition = false; RefreshPostingControls(); }
     }
 
