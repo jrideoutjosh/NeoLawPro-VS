@@ -1,0 +1,224 @@
+<Window x:Class="MatrX.Views.MainView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:MatrX.Views"
+        xmlns:converters="clr-namespace:MatrX.Converters"
+        mc:Ignorable="d"
+        Title="MatrX - Legal Practice Management" 
+        Height="768" Width="1200"
+        WindowStartupLocation="CenterScreen"
+        Loaded="Window_Loaded">
+    
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="240"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        
+        <!-- Left Sidebar Navigation -->
+        <Grid Grid.Column="0" Background="#F5F5F5">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            
+            <!-- App Logo -->
+            <Grid Grid.Row="0" Background="{StaticResource PrimaryBrush}">
+                <StackPanel Margin="15">
+                    <TextBlock Text="MatrX" 
+                               FontSize="24" 
+                               FontWeight="Bold" 
+                               Foreground="White" 
+                               HorizontalAlignment="Center"/>
+                    <TextBlock Text="NEXTGEN OFFICE COMMUNICATIONS" 
+                               FontSize="9" 
+                               Foreground="#90CAF9" 
+                               HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Grid>
+            
+            <!-- Navigation Items -->
+            <StackPanel Grid.Row="1" Margin="0,20,0,0">
+                <Button Style="{StaticResource NavButton}" 
+                        Command="{Binding NavigateCommand}" 
+                        CommandParameter="Dashboard">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="⌂" 
+                                   FontSize="16" 
+                                   Margin="0,0,10,0" 
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="Dashboard" 
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                
+                <Button Style="{StaticResource NavButton}" 
+                        Command="{Binding NavigateCommand}" 
+                        CommandParameter="Calendar">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="📅" 
+                                   FontSize="16" 
+                                   Margin="0,0,10,0" 
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="Calendar" 
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                
+                <Button Style="{StaticResource NavButton}" 
+                        Command="{Binding NavigateCommand}" 
+                        CommandParameter="Tasks">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="✓" 
+                                   FontSize="16" 
+                                   Margin="0,0,10,0" 
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="Tasks" 
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                
+                <Button Style="{StaticResource NavButton}" 
+                        Command="{Binding NavigateCommand}" 
+                        CommandParameter="Clients">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="👤" 
+                                   FontSize="16" 
+                                   Margin="0,0,10,0" 
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="Clients" 
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                
+                <Button Style="{StaticResource NavButton}" 
+                        Command="{Binding NavigateCommand}" 
+                        CommandParameter="Matters">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="📁" 
+                                   FontSize="16" 
+                                   Margin="0,0,10,0" 
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="Matters" 
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                
+                <Border Height="1" 
+                        Background="#E0E0E0" 
+                        Margin="15,20"/>
+                
+                <Button Style="{StaticResource NavButton}" 
+                        Command="{Binding NavigateCommand}" 
+                        CommandParameter="Settings">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="⚙" 
+                                   FontSize="16" 
+                                   Margin="0,0,10,0" 
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="Settings" 
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+            
+            <!-- User Profile -->
+            <Grid Grid.Row="2" 
+                  Margin="15,10" 
+                  Height="60">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                
+                <Border Grid.Column="0" 
+                        Width="40" 
+                        Height="40" 
+                        CornerRadius="20" 
+                        Background="{Binding UserSession.DisplayName, Converter={StaticResource StringToBrushConverter}}" 
+                        VerticalAlignment="Center">
+                    <TextBlock Text="{Binding UserSession.DisplayName, Converter={StaticResource StringToInitialsConverter}}" 
+                               Foreground="White" 
+                               FontWeight="SemiBold" 
+                               HorizontalAlignment="Center" 
+                               VerticalAlignment="Center"/>
+                </Border>
+                
+                <StackPanel Grid.Column="1" 
+                            Margin="10,0,0,0" 
+                            VerticalAlignment="Center">
+                    <TextBlock Text="{Binding UserSession.DisplayName}" 
+                               FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding UserSession.Role}" 
+                               Foreground="#757575" 
+                               FontSize="11"/>
+                </StackPanel>
+                
+                <Button Grid.Column="2" 
+                        Content="⏏" 
+                        ToolTip="Logout" 
+                        Width="30" 
+                        Height="30" 
+                        VerticalAlignment="Center"
+                        Command="{Binding LogoutCommand}"
+                        CommandParameter="{Binding RelativeSource={RelativeSource AncestorType=Window}}"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Foreground="#757575"
+                        Cursor="Hand"/>
+            </Grid>
+        </Grid>
+        
+        <!-- Main Content Area -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            
+            <!-- Top Bar -->
+            <Grid Grid.Row="0" 
+                  Background="White" 
+                  Height="60">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                
+                <!-- Page Title -->
+                <TextBlock Grid.Column="0" 
+                           Text="{Binding PageTitle}" 
+                           FontSize="18" 
+                           FontWeight="SemiBold" 
+                           VerticalAlignment="Center" 
+                           Margin="20,0"/>
+                
+                <!-- Quick Actions -->
+                <StackPanel Grid.Column="1" 
+                            Orientation="Horizontal" 
+                            Margin="0,0,20,0">
+                    <Button Content="New Task" 
+                            Margin="5,0" 
+                            Padding="10,5" 
+                            Style="{StaticResource OutlineButton}"
+                            Command="{Binding CreateTaskCommand}"/>
+                    
+                    <Button Content="New Matter" 
+                            Margin="5,0" 
+                            Padding="10,5" 
+                            Style="{StaticResource OutlineButton}"
+                            Command="{Binding CreateMatterCommand}"/>
+                </StackPanel>
+            </Grid>
+            
+            <!-- Page Content -->
+            <ContentControl Grid.Row="1" 
+                            Content="{Binding CurrentPageViewModel}" 
+                            Margin="20"/>
+        </Grid>
+    </Grid>
+</Window>

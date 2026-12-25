@@ -1,0 +1,11 @@
+<Project>
+  <!-- Import explicitly from each WPF application project. -->
+  <PropertyGroup>
+    <NeoLawIconPath Condition="'$(NeoLawIconPath)' == ''">$(MSBuildThisFileDirectory)Branding\NeoLaw.ico</NeoLawIconPath>
+    <ApplicationIcon Condition="Exists('$(NeoLawIconPath)')">$(NeoLawIconPath)</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)NeoLawWindowTheme.cs" Link="SharedUI\NeoLawWindowTheme.cs" />
+    <Resource Include="$(NeoLawIconPath)" Link="Branding\App.ico" Condition="Exists('$(NeoLawIconPath)')" />
+  </ItemGroup>
+</Project>

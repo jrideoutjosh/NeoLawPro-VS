@@ -1,0 +1,6 @@
+@NeoLaw.ClioConnector_HostAddress = http://localhost:5287
+
+GET {{NeoLaw.ClioConnector_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

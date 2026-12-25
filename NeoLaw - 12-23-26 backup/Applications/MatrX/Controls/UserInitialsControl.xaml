@@ -1,0 +1,34 @@
+<UserControl x:Class="MatrX.Controls.UserInitialsControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:local="clr-namespace:MatrX.Controls"
+             xmlns:converters="clr-namespace:MatrX.Converters"
+             mc:Ignorable="d" 
+             d:DesignHeight="40" d:DesignWidth="40">
+    
+    <UserControl.Resources>
+        <converters:StringToBrushConverter x:Key="StringToBrushConverter" />
+    </UserControl.Resources>
+    
+    <Grid>
+        <Ellipse x:Name="AvatarBackground" 
+                 Fill="{Binding ColorSeed, RelativeSource={RelativeSource AncestorType=local:UserInitialsControl}, Converter={StaticResource StringToBrushConverter}}" 
+                 Stroke="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=local:UserInitialsControl}}"
+                 StrokeThickness="{Binding BorderThickness, RelativeSource={RelativeSource AncestorType=local:UserInitialsControl}}" />
+        
+        <TextBlock x:Name="InitialsText"
+                   Text="{Binding Initials, RelativeSource={RelativeSource AncestorType=local:UserInitialsControl}}"
+                   FontSize="{Binding FontSize, RelativeSource={RelativeSource AncestorType=local:UserInitialsControl}}"
+                   FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=local:UserInitialsControl}}"
+                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=local:UserInitialsControl}}"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center" />
+        
+        <Image x:Name="AvatarImage" 
+               Source="{Binding AvatarSource, RelativeSource={RelativeSource AncestorType=local:UserInitialsControl}}"
+               Stretch="UniformToFill"
+               Visibility="{Binding HasAvatar, RelativeSource={RelativeSource AncestorType=local:UserInitialsControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+    </Grid>
+</UserControl>

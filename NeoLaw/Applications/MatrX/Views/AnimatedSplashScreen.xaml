@@ -1,0 +1,204 @@
+<Window x:Class="MatrX.Views.AnimatedSplashScreen"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:MatrX.Views"
+        xmlns:converters="clr-namespace:MatrX.Converters"
+        mc:Ignorable="d"
+        Title="MatrX Loading" 
+        Height="400" Width="600" 
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None" 
+        AllowsTransparency="True" 
+        Background="Transparent"
+        ResizeMode="NoResize"
+        Loaded="Window_Loaded">
+    
+    <Window.Resources>
+        <converters:ProgressBarWidthConverter x:Key="ProgressBarWidthConverter"/>
+        
+        <!-- Animation Definitions (Toned Down) -->
+        <Storyboard x:Key="LogoAnimation">
+            <!-- Removed rotation animation to keep the logo static -->
+            <DoubleAnimation 
+                Storyboard.TargetName="LogoImage"
+                Storyboard.TargetProperty="Opacity"
+                From="0" To="1" Duration="0:0:1.5" />
+        </Storyboard>
+        
+        <Storyboard x:Key="ProgressAnimation">
+            <DoubleAnimation 
+                Storyboard.TargetName="ProgressBar"
+                Storyboard.TargetProperty="Value"
+                From="0" To="100" Duration="0:0:3" />
+        </Storyboard>
+        
+        <Storyboard x:Key="TitleAnimation">
+            <DoubleAnimation 
+                Storyboard.TargetName="TitleText"
+                Storyboard.TargetProperty="Opacity"
+                From="0" To="1" Duration="0:0:1" />
+            <DoubleAnimation 
+                Storyboard.TargetName="TitleText"
+                Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                From="10" To="0" Duration="0:0:1">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseOut" />
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+        </Storyboard>
+        
+        <Storyboard x:Key="SubtitleAnimation">
+            <DoubleAnimation 
+                Storyboard.TargetName="SubtitleText"
+                Storyboard.TargetProperty="Opacity"
+                From="0" To="1" Duration="0:0:1" 
+                BeginTime="0:0:0.2" />
+            <DoubleAnimation 
+                Storyboard.TargetName="SubtitleText"
+                Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                From="10" To="0" Duration="0:0:1"
+                BeginTime="0:0:0.2">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseOut" />
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+        </Storyboard>
+        
+        <Storyboard x:Key="LoadingTextAnimation">
+            <DoubleAnimation 
+                Storyboard.TargetName="LoadingText"
+                Storyboard.TargetProperty="Opacity"
+                From="0.7" To="1" Duration="0:0:1"
+                AutoReverse="True" RepeatBehavior="3x" />
+        </Storyboard>
+        
+        <!-- Effect for the progress bar -->
+        <Style x:Key="ModernProgressBar" TargetType="ProgressBar">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid>
+                            <Border Background="#303F9F"
+                                    CornerRadius="3"
+                                    Height="6" />
+                            <Border x:Name="PART_Indicator"
+                                    Background="#64B5F6"
+                                    CornerRadius="3"
+                                    HorizontalAlignment="Left">
+                                <Border.Width>
+                                    <MultiBinding Converter="{StaticResource ProgressBarWidthConverter}">
+                                        <Binding Path="Value" RelativeSource="{RelativeSource TemplatedParent}" />
+                                        <Binding Path="Minimum" RelativeSource="{RelativeSource TemplatedParent}" />
+                                        <Binding Path="Maximum" RelativeSource="{RelativeSource TemplatedParent}" />
+                                        <Binding Path="ActualWidth" RelativeSource="{RelativeSource TemplatedParent}" />
+                                    </MultiBinding>
+                                </Border.Width>
+                            </Border>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    
+    <Border CornerRadius="15" Background="{StaticResource PrimaryBrush}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            
+            <!-- Background Animation -->
+            <Canvas Grid.RowSpan="3" Panel.ZIndex="0">
+                <Ellipse x:Name="BackgroundAnimation1" 
+                         Fill="#303F9F" Opacity="0.3" 
+                         Width="100" Height="100"
+                         Canvas.Left="50" Canvas.Top="50">
+                    <Ellipse.RenderTransform>
+                        <ScaleTransform x:Name="BackgroundAnimation1Scale" ScaleX="1" ScaleY="1" />
+                    </Ellipse.RenderTransform>
+                </Ellipse>
+                
+                <Ellipse x:Name="BackgroundAnimation2" 
+                         Fill="#3949AB" Opacity="0.3" 
+                         Width="150" Height="150"
+                         Canvas.Left="400" Canvas.Top="200">
+                    <Ellipse.RenderTransform>
+                        <ScaleTransform x:Name="BackgroundAnimation2Scale" ScaleX="1" ScaleY="1" />
+                    </Ellipse.RenderTransform>
+                </Ellipse>
+            </Canvas>
+            
+            <!-- Header -->
+            <StackPanel Grid.Row="0" Margin="0,40,0,0">
+                <TextBlock x:Name="TitleText"
+                           Text="MatrX" 
+                           FontSize="56" 
+                           FontWeight="Bold" 
+                           HorizontalAlignment="Center" 
+                           Foreground="White"
+                           Opacity="0">
+                    <TextBlock.RenderTransform>
+                        <TranslateTransform X="0" Y="0" />
+                    </TextBlock.RenderTransform>
+                </TextBlock>
+                
+                <TextBlock x:Name="SubtitleText"
+                           Text="NEXTGEN OFFICE COMMUNICATIONS" 
+                           FontSize="18" 
+                           FontWeight="SemiBold" 
+                           HorizontalAlignment="Center" 
+                           Foreground="#90CAF9"
+                           Margin="0,8,0,0"
+                           Opacity="0">
+                    <TextBlock.RenderTransform>
+                        <TranslateTransform X="0" Y="0" />
+                    </TextBlock.RenderTransform>
+                </TextBlock>
+            </StackPanel>
+            
+            <!-- Logo and Loading Animation -->
+            <Grid Grid.Row="1" Margin="0,30,0,0">
+                <Image x:Name="LogoImage"
+                       Source="{StaticResource LawFirmLogo}"
+                       Width="120" Height="120" 
+                       RenderTransformOrigin="0.5,0.5"
+                       VerticalAlignment="Center">
+                    <Image.RenderTransform>
+                        <RotateTransform Angle="0" />
+                    </Image.RenderTransform>
+                    <Image.Effect>
+                        <DropShadowEffect ShadowDepth="0" 
+                                          BlurRadius="15" 
+                                          Color="White" 
+                                          Opacity="0.5" />
+                    </Image.Effect>
+                </Image>
+            </Grid>
+            
+            <!-- Progress Bar & Status -->
+            <StackPanel Grid.Row="2" Margin="50,0,50,40">
+                <TextBlock x:Name="LoadingText"
+                           Text="Initializing Communications Framework..." 
+                           HorizontalAlignment="Center" 
+                           Foreground="White"
+                           Opacity="0"
+                           Margin="0,0,0,10" />
+                
+                <ProgressBar x:Name="ProgressBar"
+                             Height="6" 
+                             Minimum="0" Maximum="100" Value="0"
+                             Style="{StaticResource ModernProgressBar}" />
+                
+                <TextBlock Text="© 2023 MatrX Technologies" 
+                           HorizontalAlignment="Center" 
+                           Foreground="#90CAF9"
+                           FontSize="10"
+                           Margin="0,20,0,0" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

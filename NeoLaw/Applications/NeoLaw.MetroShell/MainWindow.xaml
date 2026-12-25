@@ -1,0 +1,862 @@
+<Window x:Class="NeoLaw.MetroShell.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sys="clr-namespace:System;assembly=mscorlib"
+        Title="NeoLaw — TrusteX POS" Width="900" Height="756"
+        MinWidth="880" MinHeight="726" WindowStartupLocation="CenterScreen"
+        Background="#0B1019" FontFamily="Segoe UI" FontSize="12"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <SolidColorBrush x:Key="Base" Color="#0B1019"/>
+        <SolidColorBrush x:Key="Surface" Color="#101927"/>
+        <SolidColorBrush x:Key="Surface2" Color="#162335"/>
+        <SolidColorBrush x:Key="Hairline" Color="#26354A"/>
+        <SolidColorBrush x:Key="Ink" Color="#E7EDF5"/>
+        <SolidColorBrush x:Key="Quiet" Color="#92A3B9"/>
+        <SolidColorBrush x:Key="Blue" Color="#2B79B1"/>
+        <SolidColorBrush x:Key="Teal" Color="#248F8B"/>
+        <!-- NeoLaw Metro v1: shared semantic tokens. Height x width naming. -->
+        <!-- Ratios are invariant; U can be scaled by region (ribbon/KPI/workspace). -->
+        <SolidColorBrush x:Key="MetroClient" Color="#245C86"/>
+        <SolidColorBrush x:Key="MetroMatter" Color="#C3A66C"/>
+        <SolidColorBrush x:Key="MetroMoney" Color="#25694A"/>
+        <SolidColorBrush x:Key="MetroSystem" Color="#394858"/>
+        <SolidColorBrush x:Key="MetroWarning" Color="#E5A03B"/>
+        <SolidColorBrush x:Key="MetroError" Color="#D94F59"/>
+        <SolidColorBrush x:Key="MetroInput" Color="#192B3D"/>
+        <SolidColorBrush x:Key="MetroTileBorder" Color="#476077"/>
+
+        <!-- Shared Metro grid: base square = 56 DIP, gap = 6 DIP.
+             Dimensions use HEIGHT × WIDTH: 1x2 = 56x118; 2x2 = 118x118; 2x4 = 118x242; 4x4 = 242x242. -->
+        <sys:Double x:Key="TileUnit">56</sys:Double>
+        <sys:Double x:Key="TileGap">6</sys:Double>
+        <sys:Double x:Key="Tile1x2Width">118</sys:Double>
+        <sys:Double x:Key="Tile2x4Width">242</sys:Double>
+        <sys:Double x:Key="Tile2x4Height">118</sys:Double>
+        <!-- Applied to compact Metro tile surfaces. The actual footprint is set by the host grid. -->
+        <Style x:Key="MetroTileFrame" TargetType="Border">
+            <Setter Property="CornerRadius" Value="2"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="{StaticResource MetroTileBorder}"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+        </Style>
+        <Style x:Key="MetroClientFrame" TargetType="Border" BasedOn="{StaticResource MetroTileFrame}">
+            <Setter Property="Background" Value="{StaticResource MetroClient}"/>
+        </Style>
+        <Style x:Key="MetroMatterFrame" TargetType="Border" BasedOn="{StaticResource MetroTileFrame}">
+            <Setter Property="Background" Value="{StaticResource MetroMatter}"/>
+        </Style>
+        <Style x:Key="MetroMoneyFrame" TargetType="Border" BasedOn="{StaticResource MetroTileFrame}">
+            <Setter Property="Background" Value="{StaticResource MetroMoney}"/>
+        </Style>
+        <Style x:Key="MetroListFrame" TargetType="Border" BasedOn="{StaticResource MetroTileFrame}">
+            <Setter Property="Background" Value="#132235"/>
+            <Setter Property="Padding" Value="8,6"/>
+        </Style>
+        <!-- Warning/error badges are overlays, never replacements for semantic colors. -->
+        <Style x:Key="MetroErrorBadge" TargetType="Border">
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="Background" Value="{StaticResource MetroError}"/>
+            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+        </Style>
+        <Style x:Key="MetroWarningBadge" TargetType="Border">
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="Background" Value="{StaticResource MetroWarning}"/>
+            <Setter Property="CornerRadius" Value="2"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+        </Style>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        </Style>
+        <Style x:Key="Mute" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Quiet}"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+        <Style x:Key="PlainButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Background" Value="#162336"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="#2A3A4C"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#25405B"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="B" Property="BorderBrush" Value="#78D3D0"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="B" Property="Opacity" Value="0.72"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="MetroDialogListItem" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="#25405B"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="#285373"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Row" Property="BorderBrush" Value="#78D3D0"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Input" TargetType="TextBox">
+            <Setter Property="Background" Value="#19273B"/>
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="CaretBrush" Value="White"/>
+            <Setter Property="BorderBrush" Value="#344760"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Height" Value="32"/>
+        </Style>
+        <Style x:Key="InputComboItem" TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Background" Value="#19273B"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="ItemBorder" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#31516D"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#285373"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ItemBorder" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="InputComboBox" TargetType="ComboBox">
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Background" Value="#19273B"/>
+            <Setter Property="BorderBrush" Value="#344760"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="ItemContainerStyle" Value="{StaticResource InputComboItem}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border Background="{Binding Background, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}" BorderThickness="1">
+                                            <Path Data="M 0 0 L 5 5 L 10 0" Stroke="#A9C3D9" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter Margin="8,0,26,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" TextElement.Foreground="{TemplateBinding Foreground}"/>
+                            <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                                <Border Background="#19273B" BorderBrush="#476077" BorderThickness="1" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="280">
+                                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                        <ItemsPresenter/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter Property="BorderBrush" Value="#78D3D0"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ReceiptToggle" TargetType="ToggleButton">
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="3" Padding="5,2">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Face" Property="Opacity" Value="0.8"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Face" Property="BorderBrush" Value="#E7EDF5"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Face" Property="BorderBrush" Value="#78D3D0"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Heading" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="#90B9D4"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="0"/>
+            <RowDefinition Height="35"/>
+            <RowDefinition x:Name="RibbonLayoutRow" Height="0"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="25"/>
+        </Grid.RowDefinitions>
+
+        <!-- The collapsed ribbon appears like a menu. Expanded ribbon overlays the workspace. -->
+        <Border Grid.Row="1" Background="#101B2B" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,0,1">
+            <Grid x:Name="TabArea" MouseLeave="TabArea_MouseLeave">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                    <!-- Reserved Backstage entry. Disabled until actual backstage is implemented;
+                         existing Home ribbon remains usable. -->
+                    <Button Content="File" IsEnabled="False" ToolTip="NeoLaw Backstage — future module"
+                            Style="{StaticResource PlainButton}" Background="#1B3148"
+                            BorderThickness="0" Padding="11,6" Margin="0,0,2,0"/>
+                    <Button Content="Home" Tag="Home" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
+                            MouseEnter="Tab_MouseEnter" Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
+                    <Button Content="Receipt" Tag="Receipt" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
+                            MouseEnter="Tab_MouseEnter" Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
+                    <Button Content="Deposits" Tag="Deposits" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
+                            MouseEnter="Tab_MouseEnter" Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
+                    <Button Content="Tools" Tag="Tools" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
+                            MouseEnter="Tab_MouseEnter" Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
+                    <Button Content="View" Tag="View" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
+                            MouseEnter="Tab_MouseEnter" Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
+                </StackPanel>
+                <!-- A compact pin glyph replaces the prototype's instruction and PIN label. -->
+                <Button x:Name="PinButton" Grid.Column="1" Click="Pin_Click"
+                        Style="{StaticResource PlainButton}" Background="Transparent"
+                        BorderThickness="0" Padding="8,3" Margin="0,2,8,2"
+                        Width="34" Height="29" ToolTip="Pin ribbon open">
+                    <Path x:Name="PinGlyph" Stroke="#91A9BF" StrokeThickness="2.4"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          StrokeLineJoin="Round" Width="16" Height="18" Stretch="Uniform"
+                          Data="M 7,3 H 17 C 21,3 21,8 17,8 H 15.5 V 12 C 15.5,15 20,14.5 20,18 V 19 H 4 V 18 C 4,14.5 8.5,15 8.5,12 V 8 H 7 C 3,8 3,3 7,3 Z M 12,19 V 24" />
+                </Button>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="3" ClipToBounds="True">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="NavColumn" Width="136"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Background="#0D1725" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <Button x:Name="CollapseNavButton" DockPanel.Dock="Top" Content="◀  WORKSPACES" Click="CollapseNav_Click"
+                            Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Left"
+                            Margin="4" Height="37"/>
+                    <StackPanel x:Name="NavigationStack" Margin="6,0" VerticalAlignment="Top"/>
+                </DockPanel>
+            </Border>
+
+            <Grid Grid.Column="1" Margin="10,6,10,7">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="37"/>
+                    <RowDefinition Height="66"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock x:Name="WorkspaceHeading" Text="Receipt entry" FontSize="17" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="WorkspaceSubheading" Text="Live Clio directory via NeoLaw API  ·  test posting only"
+                                   Style="{StaticResource Mute}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Text="● DRAFT" Foreground="#7DC9A0" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                </Grid>
+
+                <!-- Fixed-footprint 2x1 Metro tiles: no proportional stretching across the window. -->
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,2,0,5" VerticalAlignment="Top">
+                    <Button Width="118" Height="56" Margin="0,0,6,0" Padding="7,4"
+                            Style="{StaticResource PlainButton}" Background="{StaticResource MetroMoney}" BorderThickness="0" Click="ReceiptHistory_Click">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="RECEIPT HISTORY" FontSize="10" Foreground="#A5C6D8"/>
+                                <TextBlock Text="Browse" FontSize="17" FontWeight="SemiBold"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text="▤" FontSize="19" VerticalAlignment="Center" Foreground="#7CAECD"/>
+                        </Grid>
+                    </Button>
+                    <Button Width="118" Height="56" Margin="0,0,6,0" Padding="7,4"
+                            Style="{StaticResource PlainButton}" Background="{StaticResource MetroMoney}" BorderThickness="0" Click="OpenDepositBuilder_Click">
+                        <StackPanel>
+                            <TextBlock Text="DEPOSIT BUILDER" FontSize="10" Foreground="#B1D3CA"/>
+                            <TextBlock Text="Prepare" FontSize="19" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Width="118" Height="56" Padding="7,4"
+                            Style="{StaticResource PlainButton}" Background="{StaticResource MetroSystem}" BorderThickness="0" Click="Approvals_Click">
+                        <StackPanel>
+                            <TextBlock Text="APPROVALS" FontSize="10" Foreground="#DBCAAA"/>
+                            <TextBlock Text="—" FontSize="19" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <Grid Grid.Row="2" ClipToBounds="True">
+                    <!-- Receipt-first workspace: familiar paper layout, local draft only. -->
+                    <!-- v12: receipt grid geometry and 2x4 contact tile aligned to shared KPI unit. -->
+                    <Grid x:Name="ReceiptWorkspace" ClipToBounds="True" HorizontalAlignment="Stretch">
+                        <Grid.ColumnDefinitions>
+                            <!-- Compact, left-anchored receipt; no empty slide-out column required at initial window width. -->
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="0"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Background="#101927" BorderBrush="#26384D"
+                                BorderThickness="1" CornerRadius="2" Padding="10,8"
+                                HorizontalAlignment="Left" VerticalAlignment="Top" MaxWidth="724" Width="{Binding ActualWidth, ElementName=ReceiptWorkspace}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="32"/>
+                                    <RowDefinition Height="204"/>
+                                    <RowDefinition Height="164"/>
+                                    <RowDefinition Height="54"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Receipt heading; no new behavior. -->
+                                <Grid Grid.Row="0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="RECEIPT" FontWeight="SemiBold" FontSize="14"/>
+                                        <TextBlock Text="   Edmundson &amp; Holt, LLC" Style="{StaticResource Mute}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="Recover" Click="RecoverDraft_Click" Style="{StaticResource PlainButton}" Padding="5,1" Margin="0,0,7,0"/>
+                                        <TextBlock x:Name="DraftNumberText" Text="NEW DRAFT" Foreground="#E6CAA0" FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="No official receipt number has been assigned."/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Client, matter, attorney and date share the LEFT column. Contact tile on RIGHT.
+                                     Client input TOP aligns to contact tile TOP; attorney/date bottoms align to tile bottom. -->
+                                <Grid Grid.Row="1" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="310"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Grid Grid.Column="0">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="18"/>
+                                            <RowDefinition Height="32"/>
+                                            <RowDefinition Height="3"/>
+                                            <RowDefinition Height="18"/>
+                                            <RowDefinition Height="32"/>
+                                            <RowDefinition Height="3"/>
+                                            <RowDefinition Height="18"/>
+                                            <RowDefinition Height="32"/>
+                                            <RowDefinition Height="26"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Text="CLIENT / CREDITED TO *" Style="{StaticResource Heading}"/>
+                                        <TextBox Grid.Row="1" x:Name="ClientInput" Style="{StaticResource Input}"
+                                                 Height="32" TextChanged="ClientInput_TextChanged"/>
+                                        <Popup x:Name="ClientPopup" PlacementTarget="{Binding ElementName=ClientInput}"
+                                               Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+                                            <Border Width="{Binding ActualWidth, ElementName=ClientInput}" MaxHeight="220" Background="#162335" BorderBrush="#3A5572" BorderThickness="1" Padding="3">
+                                                <ListBox x:Name="ClientResults" Background="#162335" Foreground="#E7EDF5"
+                                                         BorderThickness="0" DisplayMemberPath="Name"
+                                                         SelectionChanged="ClientResults_SelectionChanged"
+                                                         PreviewKeyDown="ClientResults_KeyDown"/>
+                                            </Border>
+                                        </Popup>
+                                        <TextBlock Grid.Row="3" Text="MATTER (OPTIONAL)" Style="{StaticResource Heading}"/>
+                                        <Grid Grid.Row="4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="30"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="MatterInput" Style="{StaticResource Input}" Height="32"
+                                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                     TextChanged="MatterInput_TextChanged"/>
+                                            <Button Grid.Column="1" Style="{StaticResource PlainButton}" Content="▼" FontSize="12" Height="32" Background="#285373"
+                                                    Foreground="#E7EDF5" BorderThickness="0" Cursor="Hand"
+                                                    ToolTip="Show selected client's matters" Click="MatterDropDown_Click"/>
+                                        </Grid>
+                                        <Popup x:Name="MatterPopup" PlacementTarget="{Binding ElementName=MatterInput}"
+                                               Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+                                            <!-- The popup matches the 300-DIP matter input and never scrolls horizontally.
+                                                 Long Clio descriptions are ellipsized in the suggestion list only. -->
+                                            <Border Width="{Binding ActualWidth, ElementName=MatterInput}" MaxHeight="220" Background="#162335" BorderBrush="#3A5572" BorderThickness="1" Padding="3">
+                                                <ListBox x:Name="MatterResults" Background="#162335" Foreground="#E7EDF5"
+                                                         BorderThickness="0"
+                                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                                         HorizontalContentAlignment="Stretch"
+                                                         SelectionChanged="MatterResults_SelectionChanged"
+                                                         PreviewKeyDown="MatterResults_KeyDown">
+                                                    <ListBox.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding Display}"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       TextWrapping="NoWrap"
+                                                                       ToolTip="{Binding Display}"/>
+                                                        </DataTemplate>
+                                                    </ListBox.ItemTemplate>
+                                                </ListBox>
+                                            </Border>
+                                        </Popup>
+                                        <Grid Grid.Row="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="125"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="ATTORNEY" Style="{StaticResource Heading}"/>
+                                            <TextBlock Grid.Column="2" Text="DATE" Style="{StaticResource Heading}"/>
+                                        </Grid>
+                                        <Grid Grid.Row="7">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="125"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="AttorneyInput" Style="{StaticResource InputComboBox}"
+                                                Height="32"
+                                                IsEditable="False"
+                                                IsTextSearchEnabled="True"
+                                                TextSearch.TextPath="Initials"
+                                                DisplayMemberPath="Initials"
+                                                SelectedValuePath="Id"
+                                                Background="#19273B"
+                                                BorderBrush="#344760"
+                                                Foreground="{StaticResource Ink}"
+                                                VerticalContentAlignment="Center"
+                                                HorizontalContentAlignment="Left"
+                                                ToolTip="{Binding SelectedItem.FullName,
+                                                                  RelativeSource={RelativeSource Self}}"/>
+                                            <Border Grid.Column="2" Background="#19273B" BorderBrush="#344760"
+                                                    BorderThickness="1" Padding="8,3" Height="32">
+                                                <TextBlock x:Name="ReceiptDateText" FontSize="13" ToolTip="Displays the current date. The official receipt date is established upon successful posting." VerticalAlignment="Center"/>
+                                            </Border>
+                                        </Grid>
+
+                                        <!-- Repositioned from bottom action bar; TrustRadio name is unchanged. -->
+                                        <StackPanel Grid.Row="8" Orientation="Horizontal" VerticalAlignment="Bottom">
+                                            <TextBlock Text="DESTINATION ACCOUNT" Style="{StaticResource Heading}"
+                                                       FontSize="11" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                            <RadioButton x:Name="TrustRadio" Content="Trust" IsChecked="True"
+                                                         Foreground="{StaticResource Ink}" GroupName="Fund"
+                                                         Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                            <RadioButton x:Name="OperatingRadio" Content="Operating" Foreground="{StaticResource Ink}"
+                                                         GroupName="Fund" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- One true 2x4 tile: same 56-DIP unit/gutter as the KPI 1x2s.
+                                         Top aligns with client textbox; bottom approximately with attorney/date. -->
+                                    <Grid Grid.Column="2" VerticalAlignment="Top" Margin="0,18,0,0">
+                                        <Border x:Name="ContactConfirmationTile"
+                                                Height="134"
+                                                HorizontalAlignment="Stretch" VerticalAlignment="Top"
+                                                Style="{StaticResource MetroClientFrame}" Padding="8,6">
+                                            <Grid ClipToBounds="True">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="31"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="♙" FontSize="22" Foreground="#B9DBEF"
+                                                           VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <TextBlock Text="CONTACT CONFIRMATION" Foreground="#C2E3F5" FontSize="11" FontWeight="SemiBold"/>
+
+                                                    <TextBlock x:Name="ContactAddressText"
+                                                        Text="Select a client"
+                                                        Foreground="#FFFFFF"
+                                                        FontSize="12"
+                                                        TextWrapping="Wrap"
+                                                        MaxHeight="68"
+                                                        Margin="0,4,0,2"/>
+
+                                                    <TextBlock x:Name="ContactPhoneText"
+                                                        Text=""
+                                                        Foreground="#C2E3F5"
+                                                        FontSize="12"
+                                                        TextTrimming="CharacterEllipsis"/>
+
+                                                </StackPanel>
+                                                <!-- Reserved 2x2 photo reveal. Intentionally hidden until a real photo exists;
+                                                     never render an imaginary image or obscure the information tile. -->
+                                                <Border x:Name="ContactPhotoTile" Grid.ColumnSpan="2"
+                                                        Width="118" Height="118" HorizontalAlignment="Left"
+                                                        VerticalAlignment="Top" Background="#173D5A"
+                                                        Visibility="Collapsed" Panel.ZIndex="3"/>
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- Compact matter-allocation command directly UNDER the contact tile.
+                                             A popup editor is intentionally local-only; posting remains disabled. -->
+                                        <Grid HorizontalAlignment="Stretch" VerticalAlignment="Top" Margin="0,138,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ToggleButton x:Name="AllocationEditorToggle" Content="＋ Matter allocation" Style="{StaticResource ReceiptToggle}"
+                                                Background="{StaticResource MetroMatter}" Foreground="#2F2719" BorderBrush="#9A814F" ToolTip="Split the receipt across multiple allocations. The final allocation receives the remaining amount."/>
+                                            <ToggleButton x:Name="AllocationListHandle" Grid.Column="1" Width="44" Margin="4,0,0,0" Visibility="Collapsed"
+                                                Style="{StaticResource ReceiptToggle}" Background="#775C31" BorderBrush="#C3A66C" ToolTip="View allocations"/>
+                                        </Grid>
+                                        <Popup PlacementTarget="{Binding ElementName=AllocationEditorToggle}"
+                                               Placement="Bottom" StaysOpen="False"
+                                               AllowsTransparency="True"
+                                               IsOpen="{Binding IsChecked, ElementName=AllocationEditorToggle, Mode=TwoWay}">
+                                            <Border Background="#17283A" BorderBrush="#C3A66C"
+                                                    BorderThickness="1" Width="242" Padding="8">
+                                                <StackPanel>
+                                                    <TextBlock Text="AMOUNT FOR THIS ALLOCATION" FontSize="12" Foreground="#D9C397"/>
+                                                    <TextBox x:Name="AllocationAmountInput" Style="{StaticResource Input}" LostKeyboardFocus="CurrencyInput_LostKeyboardFocus"
+                                                             Margin="0,5,0,6" Height="32"/>
+                                                    <Button Content="＋ Next allocation" Click="AddAllocation_Click"
+                                                            Style="{StaticResource PlainButton}" Height="34"
+                                                            Background="#775C31" HorizontalAlignment="Right" Padding="9,2"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </Popup>
+                                    </Grid>
+                                </Grid>
+
+                                <!-- Aligned lower columns: Purpose+double-height memo | Payment instrument. -->
+                                <Grid Grid.Row="2" Margin="0,5,0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="310"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="FOR / PURPOSE *" Style="{StaticResource Heading}" Margin="0,0,0,3"/>
+                                        <TextBox x:Name="AllocationPurposeInput" Style="{StaticResource Input}" Height="32"/>
+                                        <TextBlock Text="MEMO" Style="{StaticResource Heading}" Margin="0,7,0,3"/>
+                                        <TextBox x:Name="MemoInput" Style="{StaticResource Input}" Height="65"
+                                                 TextWrapping="Wrap" AcceptsReturn="True"
+                                                 VerticalScrollBarVisibility="Disabled"/>
+                                    </StackPanel>
+
+                                    <Border Grid.Column="2" Style="{StaticResource MetroMoneyFrame}"
+                                            Padding="9,8" Height="156" VerticalAlignment="Top">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="18"/>
+                                                <RowDefinition Height="17"/>
+                                                <RowDefinition Height="32"/>
+                                                <RowDefinition Height="8"/>
+                                                <RowDefinition Height="17"/>
+                                                <RowDefinition Height="34"/>
+                                            </Grid.RowDefinitions>
+                                            <Grid Grid.Row="0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="PAYMENT INSTRUMENT" Style="{StaticResource Heading}" Foreground="#E3F1E9"/>
+                                                <Button x:Name="PayerButton" Grid.Column="1" Content="Payer: Client" Click="Payer_Click" Style="{StaticResource PlainButton}" FontSize="11" Padding="4,0" ToolTip="Change the payer for this instrument"/>
+                                            </Grid>
+                                            <Grid Grid.Row="1">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="8"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="METHOD *" FontSize="12" Foreground="#E3F1E9"/>
+                                                <TextBlock Grid.Column="2" Text="AMOUNT *" FontSize="12" Foreground="#E3F1E9"/>
+                                            </Grid>
+                                            <Grid Grid.Row="2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="8"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ComboBox x:Name="MethodInput" Style="{StaticResource InputComboBox}"
+                                                          Height="32"
+                                                          IsEditable="False"
+                                                          IsTextSearchEnabled="True"
+                                                          VerticalContentAlignment="Center"
+                                                          HorizontalContentAlignment="Left"
+                                                          Foreground="{StaticResource Ink}"
+                                                          ToolTip="Select payment method">
+                                                    <ComboBoxItem Content="Cash"/>
+                                                    <ComboBoxItem Content="Check"/>
+                                                    <ComboBoxItem Content="Credit Card"/>
+                                                    <ComboBoxItem Content="Debit Card"/>
+                                                    <ComboBoxItem Content="Money Order"/>
+                                                    <ComboBoxItem Content="Cashier's Check"/>
+                                                    <ComboBoxItem Content="ACH"/>
+                                                    <ComboBoxItem Content="Wire"/>
+                                                </ComboBox>
+                                                <TextBox x:Name="AmountInput" Grid.Column="2" Style="{StaticResource Input}" LostKeyboardFocus="CurrencyInput_LostKeyboardFocus"
+                                                         Height="32" FontSize="13" ToolTip="Amount received by this instrument. Use Add only for an additional instrument."/>
+                                            </Grid>
+                                            <TextBlock Grid.Row="4" Text="REF. (CH # / AUTH)" FontSize="12" Foreground="#E3F1E9"/>
+                                            <Grid Grid.Row="5">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="8"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox x:Name="ReferenceInput" Style="{StaticResource Input}" ToolTip="Check number, authorization or transaction reference only. Never enter full card numbers, CVV, or bank account numbers."/>
+                                                <Grid Grid.Column="2">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Button x:Name="AddInstrumentButton" Content="＋ Add" Click="AddInstrument_Click" Style="{StaticResource PlainButton}" Background="#194C66" Height="34" Padding="5,2"/>
+                                                    <ToggleButton x:Name="InstrumentListHandle" Grid.Column="1" Width="44" Margin="4,0,0,0" Visibility="Collapsed" Style="{StaticResource ReceiptToggle}" Background="#244D43" BorderBrush="#517569" ToolTip="View payment instruments"/>
+                                                </Grid>
+                                            </Grid>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+
+                                <!-- Bottom action row remains a draft; post/print is not enabled. -->
+                                <Grid Grid.Row="3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="ReceiptTotalText" Text="$0.00" FontSize="23" FontWeight="Bold" Foreground="#83D9A6" TextAlignment="Right"/>
+                                            <TextBlock x:Name="ReceiptBalanceText" Text="No payments entered" FontSize="12" Foreground="#B5BECD" TextAlignment="Right"/>
+                                        </StackPanel>
+                                        <Button x:Name="ClearReceiptButton" Content="Clear" Style="{StaticResource PlainButton}" Height="32"
+                                                Padding="14,3" Margin="0,0,8,0" Click="ClearReceipt_Click"/>
+                                        <Button x:Name="PostReceiptButton" Content="Post &amp; Preview" ToolTipService.ShowOnDisabled="True" Click="PostReceipt_Click" Style="{StaticResource PlainButton}"
+                                                Background="#20566E" Height="32" Padding="12,3" IsEnabled="False"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Border x:Name="ValidationPanel" Grid.Row="4" Visibility="Collapsed" Background="#35252D" BorderBrush="#EF969B" BorderThickness="1" Padding="8,5" Margin="0,4,0,0">
+                                    <TextBlock x:Name="ValidationText" Foreground="#FFD2D5" FontSize="12" TextWrapping="Wrap"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <Popup x:Name="InstrumentListPopup" PlacementTarget="{Binding ElementName=InstrumentListHandle}" Placement="Right"
+                               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" Closed="InstrumentListPopup_Closed">
+                            <Border Width="340" Style="{StaticResource MetroListFrame}"
+                                    BorderBrush="#348363">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="INSTRUMENTS THIS RECEIPT"
+                                               FontSize="12" FontWeight="SemiBold" Foreground="#94D7B7"
+                                               Margin="0,0,0,5"/>
+                                    <TextBlock x:Name="InstrumentsFooterText"
+                                               DockPanel.Dock="Bottom"
+                                               Text="Received: $0.00"
+                                               Foreground="#94D7B7"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               HorizontalAlignment="Right"
+                                               Margin="0,4,0,0"/>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsControl x:Name="TenderList">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,2">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="23"/>
+                                                        </Grid.ColumnDefinitions>
+
+                                                        <TextBlock Foreground="{StaticResource Ink}" Text="{Binding MethodDisplay}"
+                                                                   FontSize="12"
+                                                                   VerticalAlignment="Center"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding MethodDisplay}"/>
+
+                                                        <TextBlock Grid.Column="1" Foreground="{StaticResource Ink}"
+                                                                   Text="{Binding AmountDisplay}"
+                                                                   FontSize="12"
+                                                                   VerticalAlignment="Center"/>
+
+                                                        <Button Grid.Column="2"
+                                                                Style="{StaticResource PlainButton}" Padding="0" Content="×"
+                                                                Background="Transparent"
+                                                                BorderThickness="0"
+                                                                Foreground="#EF969B"
+                                                                FontSize="14"
+                                                                Tag="{Binding}"
+                                                                Click="RemoveInstrumentRow_Click"
+                                                                ToolTip="Remove this payment instrument"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </DockPanel>
+                            </Border>
+                        </Popup>
+
+                        <Popup x:Name="AllocationListPopup" PlacementTarget="{Binding ElementName=AllocationListHandle}" Placement="Right"
+                               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" Closed="AllocationListPopup_Closed">
+                            <Border Width="340" Style="{StaticResource MetroListFrame}"
+                                    BorderBrush="#C3A66C">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="MATTER ALLOCATIONS"
+                                               FontSize="12" FontWeight="SemiBold" Foreground="#E6CAA0"
+                                               Margin="0,0,0,5"/>
+                                    <TextBlock x:Name="AllocationsFooterText"
+                                               DockPanel.Dock="Bottom"
+                                               Text="Allocated: $0.00"
+                                               Foreground="#E6CAA0"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               HorizontalAlignment="Right"
+                                               Margin="0,4,0,0"/>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsControl x:Name="AllocationList" Foreground="{StaticResource Ink}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,2">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="23"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel>
+                                                            <TextBlock Foreground="{StaticResource Ink}" ToolTip="{Binding MatterDisplay}" Text="{Binding MatterDisplay}" FontSize="12"
+                                                                       TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding AllocationDetailDisplay}" FontSize="11"
+                                                                       Foreground="#B5BECD" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="1" Foreground="{StaticResource Ink}" Text="{Binding AmountDisplay}"
+                                                                   FontSize="12" VerticalAlignment="Center"/>
+                                                        <Button Grid.Column="2" Style="{StaticResource PlainButton}" Padding="0" Content="×" Background="Transparent"
+                                                                BorderThickness="0" Foreground="#EF969B" FontSize="14"
+                                                                Tag="{Binding}" Click="RemoveAllocationRow_Click"
+                                                                ToolTip="Remove this draft allocation"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </DockPanel>
+                            </Border>
+                        </Popup>
+                        <!-- Kept for existing code-behind calculations until summary UI is finalized. -->
+                        <TextBlock x:Name="AllocatedTotalText" Visibility="Collapsed"/>
+                    </Grid>
+                    <StackPanel x:Name="OtherWorkspace" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="470">
+                        <TextBlock x:Name="OtherTitle" Text="Workspace" FontSize="27" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Workspace navigation is operational. Business logic and PostgreSQL are intentionally not connected." Style="{StaticResource Mute}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,20"/>
+                        <Button Content="Back to receipt entry" Click="Receipts_Click" Style="{StaticResource PlainButton}" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Grid>
+        <Border Grid.Row="4" Background="#122236" BorderBrush="{StaticResource Hairline}" BorderThickness="0,1,0,0">
+            <Grid Margin="12,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="StatusText" Text="Ready  ·  Drag command tiles to arrange or group" Style="{StaticResource Mute}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="■ TEST POSTING ONLY" Foreground="#BEA06D" FontSize="10" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <TextBlock x:Name="TickXOperatorText" Text="Cashier workspace" Foreground="{StaticResource Quiet}" FontSize="11" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <Button Content="Sign out" Click="TickXSignOut_Click" Style="{StaticResource PlainButton}" FontSize="11" Padding="5,1" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <StackPanel x:Name="HealthIndicator" Orientation="Horizontal" VerticalAlignment="Center" ToolTip="Checking local connector readiness">
+                        <Ellipse x:Name="HealthDot" Width="8" Height="8" Fill="#E6CAA0" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="HealthStatusText" Text="Checking…" Foreground="#E6CAA0" FontSize="11" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Unpinned ribbon overlays the workspace; pinned ribbon occupies its own row. -->
+        <Border x:Name="RibbonFlyout" Grid.Row="2" Grid.RowSpan="2" VerticalAlignment="Top" Height="145" Background="#142337"
+                BorderBrush="#2D4A60" BorderThickness="0,0,0,2" Panel.ZIndex="20" Visibility="Collapsed"
+                MouseLeave="RibbonFlyout_MouseLeave" AllowDrop="True" Drop="RibbonBlank_Drop">
+            <Grid Margin="12,8">
+                <WrapPanel x:Name="RibbonTiles" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+            </Grid>
+        </Border>
+
+        <!-- Metro tile folder: opens in a flat overlay, without another window. -->
+        <Border x:Name="FolderOverlay" Grid.Row="3" Grid.ColumnSpan="2" Background="#D800050D" Panel.ZIndex="40" Visibility="Collapsed">
+            <Border Background="#16263A" BorderBrush="#44809C" BorderThickness="1" Width="495" MaxHeight="410"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Padding="18">
+                <DockPanel>
+                    <Button DockPanel.Dock="Top" Content="✕  CLOSE FOLDER" Click="CloseFolder_Click" Style="{StaticResource PlainButton}" HorizontalAlignment="Right" Margin="0,0,0,14"/>
+                    <TextBlock x:Name="FolderTitle" DockPanel.Dock="Top" Text="COMMAND FOLDER" FontSize="21" Margin="0,0,0,20"/>
+                    <WrapPanel x:Name="FolderChildren"/>
+                </DockPanel>
+            </Border>
+        </Border>
+    </Grid>
+</Window>

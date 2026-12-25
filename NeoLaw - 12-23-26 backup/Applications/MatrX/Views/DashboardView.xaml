@@ -1,0 +1,514 @@
+<UserControl x:Class="MatrX.Views.DashboardView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:local="clr-namespace:MatrX.Views"
+             xmlns:controls="clr-namespace:MatrX.Controls"
+             mc:Ignorable="d" 
+             d:DesignHeight="800" d:DesignWidth="1200">
+    
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        
+        <!-- Dashboard Header with Stats -->
+        <Grid Grid.Row="0" Margin="0,0,0,20">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            
+            <!-- Active Communications -->
+            <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,10,0">
+                <Grid Margin="15">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    
+                    <StackPanel Grid.Row="0" Orientation="Horizontal">
+                        <TextBlock Text="📞" FontSize="28" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <StackPanel>
+                            <TextBlock Text="Active Communications" FontWeight="SemiBold" FontSize="16"/>
+                            <TextBlock Text="Current status of communications" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                        </StackPanel>
+                    </StackPanel>
+                    
+                    <StackPanel Grid.Row="1" Margin="0,15,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Voice Channels" FontSize="12"/>
+                                <ProgressBar Value="75" Maximum="100" Height="5" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text="3/4" FontWeight="SemiBold" FontSize="12"/>
+                        </Grid>
+                        
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Chat Sessions" FontSize="12"/>
+                                <ProgressBar Value="40" Maximum="100" Height="5" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text="4/10" FontWeight="SemiBold" FontSize="12"/>
+                        </Grid>
+                        
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Video Conferences" FontSize="12"/>
+                                <ProgressBar Value="20" Maximum="100" Height="5" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text="1/5" FontWeight="SemiBold" FontSize="12"/>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            
+            <!-- Today's Calendar -->
+            <Border Grid.Column="1" Style="{StaticResource Card}" Margin="10,0">
+                <Grid Margin="15">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    
+                    <StackPanel Grid.Row="0" Orientation="Horizontal">
+                        <TextBlock Text="📅" FontSize="28" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <StackPanel>
+                            <TextBlock Text="Today's Schedule" FontWeight="SemiBold" FontSize="16"/>
+                            <TextBlock Text="{Binding CurrentDate, StringFormat='{}{0:dddd, MMMM d, yyyy}'}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                        </StackPanel>
+                    </StackPanel>
+                    
+                    <ListBox Grid.Row="1" Margin="0,15,0,0" 
+                             BorderThickness="0" 
+                             Background="Transparent" 
+                             ItemsSource="{Binding TodayEvents}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    
+                                    <Border Grid.Column="0" 
+                                            Background="{Binding Category, Converter={StaticResource StringToBrushConverter}}" 
+                                            Width="5" 
+                                            Height="50" 
+                                            CornerRadius="2"
+                                            Margin="0,0,10,0"/>
+                                    
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding Time}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                        <TextBlock Text="{Binding Location}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+            
+            <!-- Tasks Overview -->
+            <Border Grid.Column="2" Style="{StaticResource Card}" Margin="10,0">
+                <Grid Margin="15">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    
+                    <StackPanel Grid.Row="0" Orientation="Horizontal">
+                        <TextBlock Text="✓" FontSize="28" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <StackPanel>
+                            <TextBlock Text="Tasks Overview" FontWeight="SemiBold" FontSize="16"/>
+                            <TextBlock Text="Your pending and recent tasks" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                        </StackPanel>
+                    </StackPanel>
+                    
+                    <Grid Grid.Row="1" Margin="0,15,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        
+                        <Grid Grid.Row="0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            
+                            <Border Grid.Column="0" Background="#F5F5F5" CornerRadius="5" Margin="0,0,5,0">
+                                <StackPanel Margin="10">
+                                    <TextBlock Text="Pending" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding PendingTasks}" FontSize="20" FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </Border>
+                            
+                            <Border Grid.Column="1" Background="#F5F5F5" CornerRadius="5" Margin="5,0">
+                                <StackPanel Margin="10">
+                                    <TextBlock Text="In Progress" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding InProgressTasks}" FontSize="20" FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </Border>
+                            
+                            <Border Grid.Column="2" Background="#F5F5F5" CornerRadius="5" Margin="5,0,0,0">
+                                <StackPanel Margin="10">
+                                    <TextBlock Text="Completed" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding CompletedTasks}" FontSize="20" FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                        
+                        <ListBox Grid.Row="1" Margin="0,15,0,0" 
+                                 BorderThickness="0" 
+                                 Background="Transparent" 
+                                 ItemsSource="{Binding RecentTasks}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,5">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        
+                                        <CheckBox Grid.Column="0" 
+                                                  IsChecked="{Binding IsCompleted}" 
+                                                  VerticalAlignment="Center"
+                                                  Margin="0,0,10,0"/>
+                                        
+                                        <TextBlock Grid.Column="1" 
+                                                   Text="{Binding Title}" 
+                                                   TextWrapping="Wrap"
+                                                   VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsCompleted}" Value="True">
+                                                            <Setter Property="TextDecorations" Value="Strikethrough"/>
+                                                            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        
+                                        <Border Grid.Column="2" 
+                                                Background="{Binding Priority, Converter={StaticResource StringToBrushConverter}}" 
+                                                Width="10" Height="10" 
+                                                CornerRadius="5"
+                                                Margin="10,0,0,0"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Grid>
+            </Border>
+            
+            <!-- Contact Center -->
+            <Border Grid.Column="3" Style="{StaticResource Card}" Margin="10,0,0,0">
+                <Grid Margin="15">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    
+                    <StackPanel Grid.Row="0" Orientation="Horizontal">
+                        <TextBlock Text="👤" FontSize="28" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <StackPanel>
+                            <TextBlock Text="Contact Center" FontWeight="SemiBold" FontSize="16"/>
+                            <TextBlock Text="Recent conversations" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                        </StackPanel>
+                    </StackPanel>
+                    
+                    <ListBox Grid.Row="1" Margin="0,15,0,0" 
+                             BorderThickness="0" 
+                             Background="Transparent" 
+                             ItemsSource="{Binding RecentContacts}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    
+                                    <Border Grid.Column="0" 
+                                            Background="{Binding DisplayName, Converter={StaticResource StringToBrushConverter}}" 
+                                            Width="40" Height="40" 
+                                            CornerRadius="20"
+                                            Margin="0,0,10,0">
+                                        <TextBlock Text="{Binding DisplayName, Converter={StaticResource StringToInitialsConverter}}" 
+                                                   Foreground="White" 
+                                                   HorizontalAlignment="Center" 
+                                                   VerticalAlignment="Center"
+                                                   FontWeight="SemiBold"/>
+                                    </Border>
+                                    
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding Status}" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"/>
+                                    </StackPanel>
+                                    
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="10,0,0,0">
+                                        <Button Content="📞" 
+                                                ToolTip="Call" 
+                                                Width="32" Height="32" 
+                                                Background="Transparent" 
+                                                BorderThickness="0"
+                                                Cursor="Hand"
+                                                Margin="0,0,5,0"/>
+                                        
+                                        <Button Content="💬" 
+                                                ToolTip="Message" 
+                                                Width="32" Height="32" 
+                                                Background="Transparent" 
+                                                BorderThickness="0"
+                                                Cursor="Hand"/>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+        </Grid>
+        
+        <!-- Main Dashboard Content -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2*"/>
+                    <ColumnDefinition Width="1*"/>
+                </Grid.ColumnDefinitions>
+                
+                <!-- Left Column - Activity Feed -->
+                <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,10,0">
+                    <Grid Margin="20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,15">
+                            <TextBlock Text="📊" FontSize="28" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBlock Text="Communications Activity" FontWeight="SemiBold" FontSize="18"/>
+                        </StackPanel>
+                        
+                        <ListBox Grid.Row="1" 
+                                 BorderThickness="0" 
+                                 Background="Transparent" 
+                                 ItemsSource="{Binding ActivityItems}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderThickness="0,0,0,1" 
+                                            BorderBrush="{StaticResource DividerBrush}" 
+                                            Padding="0,15">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            
+                                            <Border Grid.Column="0" 
+                                                    Background="{Binding Type, Converter={StaticResource StringToBrushConverter}}" 
+                                                    Width="40" Height="40" 
+                                                    CornerRadius="20"
+                                                    Margin="0,0,15,0">
+                                                <TextBlock Text="{Binding Icon}" 
+                                                           Foreground="White" 
+                                                           HorizontalAlignment="Center" 
+                                                           VerticalAlignment="Center"
+                                                           FontSize="18"/>
+                                            </Border>
+                                            
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{Binding Title}" 
+                                                           FontWeight="SemiBold" 
+                                                           TextWrapping="Wrap"/>
+                                                
+                                                <TextBlock Text="{Binding Description}" 
+                                                           FontSize="13" 
+                                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                                           TextWrapping="Wrap"
+                                                           Margin="0,5,0,0"/>
+                                                
+                                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                                    <TextBlock Text="{Binding Timestamp, StringFormat='{}{0:g}'}" 
+                                                               FontSize="12" 
+                                                               Foreground="{StaticResource TextSecondaryBrush}"/>
+                                                    
+                                                    <TextBlock Text="|" 
+                                                               FontSize="12" 
+                                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                                               Margin="10,0"/>
+                                                    
+                                                    <TextBlock Text="{Binding Source}" 
+                                                               FontSize="12" 
+                                                               Foreground="{StaticResource TextSecondaryBrush}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Border>
+                
+                <!-- Right Column - Communication Stats & Quick Actions -->
+                <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                    <!-- Communication Stats -->
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                        <Grid Margin="20">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            
+                            <TextBlock Grid.Row="0" 
+                                       Text="Communication Statistics" 
+                                       FontWeight="SemiBold" 
+                                       FontSize="16"
+                                       Margin="0,0,0,15"/>
+                            
+                            <Grid Grid.Row="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                
+                                <!-- Total Calls -->
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,10,15">
+                                    <TextBlock Text="Total Calls" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding TotalCalls}" FontSize="18" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                
+                                <!-- Average Call Duration -->
+                                <StackPanel Grid.Row="0" Grid.Column="1" Margin="10,0,0,15">
+                                    <TextBlock Text="Avg. Call Time" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding AvgCallDuration}" FontSize="18" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                
+                                <!-- Messages Sent -->
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,10,15">
+                                    <TextBlock Text="Messages Sent" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding MessagesSent}" FontSize="18" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                
+                                <!-- Conference Calls -->
+                                <StackPanel Grid.Row="1" Grid.Column="1" Margin="10,0,0,15">
+                                    <TextBlock Text="Conferences" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding Conferences}" FontSize="18" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                
+                                <!-- Response Time -->
+                                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,10,0">
+                                    <TextBlock Text="Avg. Response" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding AvgResponseTime}" FontSize="18" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                
+                                <!-- Efficiency Score -->
+                                <StackPanel Grid.Row="2" Grid.Column="1" Margin="10,0,0,0">
+                                    <TextBlock Text="Efficiency" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding EfficiencyScore, StringFormat={}{0}%}" FontSize="18" FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </Grid>
+                            
+                            <Border Grid.Row="2" 
+                                    Height="1" 
+                                    Background="{StaticResource DividerBrush}"
+                                    Margin="0,20,0,20"/>
+                            
+                            <Button Grid.Row="3" 
+                                    Content="View Detailed Reports" 
+                                    Style="{StaticResource OutlineButton}"
+                                    HorizontalAlignment="Center"
+                                    Padding="15,8"/>
+                        </Grid>
+                    </Border>
+                    
+                    <!-- Quick Actions -->
+                    <Border Style="{StaticResource Card}">
+                        <Grid Margin="20">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            
+                            <TextBlock Grid.Row="0" 
+                                       Text="Quick Actions" 
+                                       FontWeight="SemiBold" 
+                                       FontSize="16"
+                                       Margin="0,0,0,15"/>
+                            
+                            <UniformGrid Grid.Row="1" Columns="2" Rows="3">
+                                <Button Content="Start Call" 
+                                        Style="{StaticResource OutlineButton}"
+                                        Margin="0,0,5,10"
+                                        Padding="0,10"/>
+                                
+                                <Button Content="New Message" 
+                                        Style="{StaticResource OutlineButton}"
+                                        Margin="5,0,0,10"
+                                        Padding="0,10"/>
+                                
+                                <Button Content="Schedule Meeting" 
+                                        Style="{StaticResource OutlineButton}"
+                                        Margin="0,0,5,10"
+                                        Padding="0,10"/>
+                                
+                                <Button Content="Add Contact" 
+                                        Style="{StaticResource OutlineButton}"
+                                        Margin="5,0,0,10"
+                                        Padding="0,10"/>
+                                
+                                <Button Content="Create Task" 
+                                        Style="{StaticResource OutlineButton}"
+                                        Margin="0,0,5,0"
+                                        Padding="0,10"/>
+                                
+                                <Button Content="Voice Mail" 
+                                        Style="{StaticResource OutlineButton}"
+                                        Margin="5,0,0,0"
+                                        Padding="0,10"/>
+                            </UniformGrid>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+        
+        <!-- Floating Toolbar at the bottom center -->
+        <controls:FloatingToolbar Grid.Row="1" 
+                                  HorizontalAlignment="Center" 
+                                  VerticalAlignment="Bottom"
+                                  Margin="0,0,0,20"/>
+    </Grid>
+</UserControl>

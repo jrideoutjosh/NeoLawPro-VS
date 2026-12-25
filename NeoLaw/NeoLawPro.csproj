@@ -1,0 +1,35 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net7.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <NoWarn>CS8618;CS8602;CS8603;CS8604;CS8605;CS8600;CS8601;CS8625;CS8767;CS8612;CS8524;CS8509;CS1591;CS0659;CS0067;CS0649;CS1998;CA1416;NETSDK1138</NoWarn>
+    <RootNamespace>NeoLaw</RootNamespace>
+    <StartupObject>NeoLaw.Applications.MatrX.Program</StartupObject>
+    
+    <!-- These two properties help avoid duplicate item errors -->
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+  </PropertyGroup>
+
+  <!-- Include XAML files as None to keep for design time but not compile them -->
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="7.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="7.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="7.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Applications\LegalEase\" />
+    <Folder Include="Applications\BuX\" />
+    <Folder Include="Applications\Common\" />
+    <Folder Include="Applications\Utilities\" />
+    <Folder Include="Operations Layer\" />
+  </ItemGroup>
+
+</Project>

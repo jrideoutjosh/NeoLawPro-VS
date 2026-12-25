@@ -1,0 +1,196 @@
+<Application x:Class="MatrX.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:MatrX"
+             xmlns:converters="clr-namespace:MatrX.Converters"
+             StartupUri="MainWindow.xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- Global styles and resources -->
+                <ResourceDictionary Source="/Styles/GlobalStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            
+            <!-- Brushes -->
+            <SolidColorBrush x:Key="PrimaryBrush" Color="#0078D7"/>
+            <SolidColorBrush x:Key="SecondaryBrush" Color="#505050"/>
+            <SolidColorBrush x:Key="BackgroundBrush" Color="#F8F8F8"/>
+            <SolidColorBrush x:Key="SidebarBrush" Color="#2D2D30"/>
+            <SolidColorBrush x:Key="HeaderBrush" Color="#1E1E1E"/>
+            <SolidColorBrush x:Key="BorderBrush" Color="#DDDDDD"/>
+            <SolidColorBrush x:Key="TextBrush" Color="#333333"/>
+            <SolidColorBrush x:Key="LightTextBrush" Color="#777777"/>
+            <SolidColorBrush x:Key="TextSecondaryBrush" Color="#777777"/>
+            <SolidColorBrush x:Key="HighlightBrush" Color="#FFD700"/>
+            <SolidColorBrush x:Key="ErrorBrush" Color="#E81123"/>
+            <SolidColorBrush x:Key="SuccessBrush" Color="#107C10"/>
+            <SolidColorBrush x:Key="WarningBrush" Color="#FF8C00"/>
+            <SolidColorBrush x:Key="InfoBrush" Color="#0072C6"/>
+            <SolidColorBrush x:Key="DividerBrush" Color="#EEEEEE"/>
+            
+            <!-- Status Colors -->
+            <SolidColorBrush x:Key="TaskNotStartedBrush" Color="#9E9E9E"/>
+            <SolidColorBrush x:Key="TaskInProgressBrush" Color="#2196F3"/>
+            <SolidColorBrush x:Key="TaskCompletedBrush" Color="#4CAF50"/>
+            <SolidColorBrush x:Key="TaskOnHoldBrush" Color="#FF9800"/>
+            <SolidColorBrush x:Key="TaskCancelledBrush" Color="#F44336"/>
+            
+            <!-- Priority Colors -->
+            <SolidColorBrush x:Key="PriorityLowBrush" Color="#8BC34A"/>
+            <SolidColorBrush x:Key="PriorityNormalBrush" Color="#03A9F4"/>
+            <SolidColorBrush x:Key="PriorityHighBrush" Color="#FF9800"/>
+            <SolidColorBrush x:Key="PriorityUrgentBrush" Color="#F44336"/>
+            <SolidColorBrush x:Key="PriorityCriticalBrush" Color="#9C27B0"/>
+            
+            <!-- Converters -->
+            <converters:BoolToFontWeightConverter x:Key="BoolToFontWeightConverter"/>
+            <converters:ProgressBarWidthConverter x:Key="ProgressBarWidthConverter"/>
+            <converters:StringToInitialsConverter x:Key="StringToInitialsConverter"/>
+            <converters:StringToBrushConverter x:Key="StringToBrushConverter"/>
+            <converters:BoolToBackgroundConverter x:Key="BoolToBackgroundConverter"/>
+            <converters:BoolToForegroundConverter x:Key="BoolToForegroundConverter"/>
+            <converters:BoolToVisibilityInverseConverter x:Key="BoolToVisibilityInverseConverter"/>
+            <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+            
+            <!-- Default styles -->
+            <Style TargetType="Button">
+                <Setter Property="Padding" Value="10,5"/>
+                <Setter Property="Margin" Value="3"/>
+                <Setter Property="Background" Value="{StaticResource PrimaryBrush}"/>
+                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="BorderBrush" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="3">
+                                <ContentPresenter HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"
+                                                  Margin="{TemplateBinding Padding}"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#005BA1"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter Property="Background" Value="#004275"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.5"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            
+            <!-- Outline Button Style -->
+            <Style x:Key="OutlineButton" TargetType="Button">
+                <Setter Property="Padding" Value="10,5"/>
+                <Setter Property="Margin" Value="3"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
+                <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="3">
+                                <ContentPresenter HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"
+                                                  Margin="{TemplateBinding Padding}"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#E6F0FF"/>
+                                    <Setter Property="BorderBrush" Value="#0078D7"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter Property="Background" Value="#CCE4FF"/>
+                                    <Setter Property="BorderBrush" Value="#106EBE"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.5"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            
+            <Style TargetType="TextBox">
+                <Setter Property="Padding" Value="5,3"/>
+                <Setter Property="Margin" Value="3"/>
+                <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Background" Value="White"/>
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="TextBox">
+                            <Border Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="3">
+                                <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="BorderBrush" Value="#AAAAAA"/>
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.5"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            
+            <Style TargetType="ComboBox">
+                <Setter Property="Padding" Value="5,3"/>
+                <Setter Property="Margin" Value="3"/>
+                <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Background" Value="White"/>
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            </Style>
+            
+            <Style TargetType="CheckBox">
+                <Setter Property="Margin" Value="3"/>
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            </Style>
+            
+            <Style TargetType="RadioButton">
+                <Setter Property="Margin" Value="3"/>
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            </Style>
+            
+            <Style TargetType="ListBox">
+                <Setter Property="Margin" Value="3"/>
+                <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Background" Value="White"/>
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            </Style>
+            
+            <Style TargetType="TabControl">
+                <Setter Property="Margin" Value="3"/>
+                <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Background" Value="White"/>
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            </Style>
+            
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

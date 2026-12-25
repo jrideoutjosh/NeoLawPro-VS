@@ -1,0 +1,1 @@
+Place the approved suite-wide multi-resolution ICO here as NeoLaw.ico. No artwork was selected or substituted in this package. Without it the existing/default application icon remains. Rebuild consuming apps after changing this file.
