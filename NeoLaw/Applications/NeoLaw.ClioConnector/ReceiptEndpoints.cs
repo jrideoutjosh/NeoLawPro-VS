@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using NpgsqlTypes;
 
-// DEVELOPMENT ONLY. Workstation owner is not an authenticated staff identity.
+// DEVELOPMENT ONLY. New receipts require transaction-bound authenticated attribution.
 public static class ReceiptEndpoints
 {
     public sealed record PostRequest(Guid Key, string Owner, JsonElement ExpectedSnapshot);
@@ -70,6 +70,8 @@ public static class ReceiptEndpoints
             http.Response.Headers.CacheControl = "no-store";
             if (!Allowed(http, config, development, out string cs)) return Results.StatusCode(403);
             if (!AuthEndpoints.OwnsDraft(http, request.Owner)) return Results.StatusCode(403);
+            var digest = AuthEndpoints.ReceiptSessionDigest(http);
+            if (digest is null) return Results.Unauthorized();
             if (request.Key == Guid.Empty || !ValidOwner(request.Owner) || request.ExpectedSnapshot.ValueKind != JsonValueKind.Object)
                 return Results.BadRequest("A draft key, owner and expected snapshot are required.");
             string json = request.ExpectedSnapshot.GetRawText();
@@ -79,7 +81,8 @@ public static class ReceiptEndpoints
                 await using var db = new NpgsqlConnection(cs);
                 await db.OpenAsync(ct);
                 await using var tx = await db.BeginTransactionAsync(ct);
-                await using var cmd = new NpgsqlCommand("SELECT receipt_id,receipt_number,replayed FROM neolaw.pos_post_saved_draft_v1(@key,@owner,@expected)", db, tx) { CommandTimeout = 15 };
+                await using var cmd = new NpgsqlCommand("SELECT receipt_id,receipt_number,replayed FROM neolaw.pos_post_authenticated_v1(@digest,@key,@owner,@expected)", db, tx) { CommandTimeout = 15 };
+                cmd.Parameters.AddWithValue("digest", NpgsqlDbType.Bytea, digest);
                 cmd.Parameters.AddWithValue("key", request.Key);
                 cmd.Parameters.AddWithValue("owner", request.Owner);
                 cmd.Parameters.AddWithValue("expected", NpgsqlDbType.Jsonb, json);
@@ -93,6 +96,8 @@ public static class ReceiptEndpoints
                 return Results.Json(new { key = request.Key, receiptId = id, receiptNumber = number, replayed, status = "posted", testOnly = true });
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return Results.StatusCode(499); }
+            catch (PostgresException ex) when (ex.SqlState == "28000" && ex.MessageText == "Receipt session invalid.") { return Results.Unauthorized(); }
+            catch (PostgresException ex) when (ex.SqlState == "42501" && ex.MessageText == "Receipt authorization denied.") { return Results.StatusCode(403); }
             catch (Exception ex) { return Failure(ex, logs); }
         });
         app.MapGet("/pos/receipts/by-draft/{key:guid}", async (Guid key, string owner, HttpContext http, IConfiguration config, ILoggerFactory logs, CancellationToken ct) =>
@@ -125,7 +130,7 @@ public static class ReceiptEndpoints
             try
             {
                 await using var db = new NpgsqlConnection(cs); await db.OpenAsync(budget.Token);
-                await using var cmd = new NpgsqlCommand("SELECT neolaw.pos_posting_ready_v1() AND has_function_privilege(current_user,'neolaw.pos_post_saved_draft_v1(uuid,text,jsonb)','EXECUTE') AND has_function_privilege(current_user,'neolaw.pos_receipt_status_v1(uuid,text)','EXECUTE')", db) { CommandTimeout = 2 };
+                await using var cmd = new NpgsqlCommand("SELECT neolaw.pos_posting_ready_v1() AND has_function_privilege(current_user,'neolaw.pos_post_authenticated_v1(bytea,uuid,text,jsonb)','EXECUTE') AND NOT has_function_privilege(current_user,'neolaw.pos_post_saved_draft_v1(uuid,text,jsonb)','EXECUTE') AND has_function_privilege(current_user,'neolaw.pos_receipt_status_v1(uuid,text)','EXECUTE')", db) { CommandTimeout = 2 };
                 bool ready = await cmd.ExecuteScalarAsync(budget.Token) is true;
                 return Results.Json(new { schemaVersion = 1, service = "clio-connector", capability = "receipt-posting", status = ready ? "ready" : "degraded", code = ready ? "ok" : "numbering_or_permission", observedAt = DateTimeOffset.UtcNow, testOnly = true }, statusCode: ready ? 200 : 503);
             }
@@ -137,4 +142,9 @@ public static class ReceiptEndpoints
             }
         });
     }
+}
+
+public static partial class AuthEndpoints
+{
+    internal static byte[]? ReceiptSessionDigest(HttpContext http) => Digest(http);
 }
