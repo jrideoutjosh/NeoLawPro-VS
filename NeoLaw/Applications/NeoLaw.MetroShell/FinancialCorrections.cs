@@ -20,9 +20,9 @@ internal sealed record CorrectionInstrument(int LineNo, string Method, decimal A
     public string Label => $"{LineNo} · {Method} · {Amount:C2}" + (string.IsNullOrEmpty(Reference) ? "" : " · " + Reference) + (Grouped ? " · grouped" : "") + (Reversed ? " · reversed" : "");
 }
 internal sealed record CorrectionAllocation(int LineNo, string Matter, string Attorney, string Destination, decimal Amount, decimal Remaining);
-internal sealed record CorrectionEvent(long CorrectionId, Guid RequestKey, string Kind, DateOnly EffectiveDate, string Reason, string BankReference, DateTimeOffset RecordedAt, string WorkstationUser, decimal Amount, int[] InstrumentLines, Dictionary<int, decimal> AllocationBreakdown)
+internal sealed record CorrectionEvent(long CorrectionId, Guid RequestKey, string Kind, DateOnly EffectiveDate, string Reason, string BankReference, DateTimeOffset RecordedAt, string WorkstationUser, decimal Amount, int[] InstrumentLines, Dictionary<int, decimal> AllocationBreakdown, string? CorrectedBy = null)
 {
-    public string Label => $"#{CorrectionId} · {EffectiveDate:MM/dd/yyyy} · {Kind.ToUpperInvariant()} · {Amount:C2} · {Reason}" + (string.IsNullOrWhiteSpace(BankReference) ? "" : " · Ref: " + BankReference);
+    public string Label => $"#{CorrectionId} · {EffectiveDate:MM/dd/yyyy} · {Kind.ToUpperInvariant()} · {Amount:C2} · {Reason}" + (string.IsNullOrWhiteSpace(BankReference) ? "" : " · Ref: " + BankReference) + " · Corrected by: " + (CorrectedBy ?? "—");
 }
 internal sealed record CorrectionDetail(long ReceiptId, long ReceiptNumber, DateOnly ReceiptDate, string ClientName, decimal Total, decimal ReversedAmount, decimal RemainingAmount, string Status, bool BankReviewRequired, bool TestOnly, CorrectionInstrument[] Instruments, CorrectionAllocation[] Allocations, CorrectionEvent[] Events)
 {
@@ -171,7 +171,7 @@ internal static class FinancialCorrections
             using var response = await Http.PostAsJsonAsync("/pos/corrections", p, Json);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
-                // In Security Gate v1 these codes are pre-execution denials. Only a
+                // Middleware or transaction authorization denied this attempt. Only a
                 // fresh first attempt can be cleared: a retry may have committed earlier.
                 if (firstAttempt) { File.Delete(PendingPath); pending = null; status.Text = $"Correction not submitted (HTTP {(int)response.StatusCode}). No pending request retained."; }
                 else status.Text = $"Retry denied (HTTP {(int)response.StatusCode}). Earlier outcome remains unresolved; exact request retained.";
