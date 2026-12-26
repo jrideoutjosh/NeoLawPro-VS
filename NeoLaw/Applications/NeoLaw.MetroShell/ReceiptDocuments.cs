@@ -18,12 +18,56 @@ using System.Windows.Media;
 namespace NeoLaw.MetroShell;
 
 // Document data comes exclusively from committed receipt rows, not the editor or Clio.
-internal sealed record ReceiptHistoryRow(long ReceiptNumber, DateOnly ReceiptDate, string ClientName, decimal Total, string Destination, decimal ReversedAmount, decimal RemainingAmount, string Status);
-internal sealed record ReceiptDocumentAllocation(string Matter, string Attorney, string Destination, string Purpose, decimal Amount);
-internal sealed record ReceiptDocumentInstrument(string Method, decimal Amount, string Payer, bool ThirdParty, string Reference);
+internal sealed record ReceiptHistoryRow(long ReceiptNumber, DateOnly ReceiptDate, string ClientName, decimal Total, string Destination, decimal ReversedAmount, decimal RemainingAmount, string Status, string? PostedBy = null)
+{
+    public string PostedByLabel => PostedBy ?? "—";
+}
+internal sealed record ReceiptDocumentAllocation(string Matter, string Attorney, string Destination, string Purpose, decimal Amount, int LineNo = 0);
+internal sealed record ReceiptDocumentInstrument(string Method, decimal Amount, string Payer, bool ThirdParty, string Reference, int LineNo = 0);
 internal sealed record PostedReceiptDocument(long ReceiptNumber, DateOnly ReceiptDate, string ClientName, decimal Total,
-    ReceiptDocumentAllocation[] Allocations, ReceiptDocumentInstrument[] Instruments, bool TestOnly);
+    ReceiptDocumentAllocation[] Allocations, ReceiptDocumentInstrument[] Instruments, bool TestOnly,
+    string? PostedBy = null, DateTimeOffset PostedAt = default, DateTimeOffset SnapshotAt = default, ReceiptDocumentCorrection? Correction = null)
+{
+    public bool Corrected => Correction is { ReversedAmount: > 0 };
+    public string Title => Correction?.Status switch { "voided" => "VOIDED RECEIPT CONFIRMATION", "returned" => "RETURNED PAYMENT CONFIRMATION", "partially_returned" => "AMENDED RECEIPT", _ => "PAYMENT RECEIPT" };
+    public string Actor => string.IsNullOrWhiteSpace(PostedBy) ? "—" : PostedBy;
+    public string AsOf => SnapshotAt.ToLocalTime().ToString("MM/dd/yyyy h:mm tt zzz", CultureInfo.InvariantCulture);
+}
+internal sealed record ReceiptDocumentCorrection(long ReceiptId, long ReceiptNumber, DateOnly ReceiptDate, string ClientName, decimal Total, decimal ReversedAmount, decimal RemainingAmount, string Status, bool BankReviewRequired, bool TestOnly,
+    ReceiptCorrectionInstrument[] Instruments, ReceiptCorrectionAllocation[] Allocations, ReceiptCorrectionEvent[] Events);
+internal sealed record ReceiptCorrectionInstrument(int LineNo, string Method, decimal Amount, bool Reversed);
+internal sealed record ReceiptCorrectionAllocation(int LineNo, decimal Amount, decimal Remaining);
+internal sealed record ReceiptCorrectionEvent(long CorrectionId, string Kind, DateOnly EffectiveDate, string Reason, DateTimeOffset RecordedAt, decimal Amount, int[] InstrumentLines, Dictionary<int, decimal> AllocationBreakdown, string? CorrectedBy = null);
 internal sealed record ReceiptBranding(string FirmName, string Address, string Telephone, string? LogoPath = null);
+
+// Shared cell behavior: evaluate the rendered text at tooltip-opening time,
+// after WPF has applied the current column width, font and DPI.
+internal static class GridOverflowToolTip
+{
+    internal static void Apply(Style style)
+    {
+        style.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+        style.Setters.Add(new Setter(TextBlock.TextWrappingProperty, TextWrapping.NoWrap));
+        style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty,
+            new Binding(nameof(TextBlock.Text)) { RelativeSource = RelativeSource.Self }));
+        style.Setters.Add(new EventSetter(FrameworkElement.ToolTipOpeningEvent,
+            new ToolTipEventHandler(OnOpening)));
+    }
+
+    private static void OnOpening(object sender, ToolTipEventArgs e)
+    {
+        if (sender is not TextBlock text || string.IsNullOrWhiteSpace(text.Text) || !text.IsArrangeValid)
+        { e.Handled = true; return; }
+        double available = text.ActualWidth - text.Padding.Left - text.Padding.Right;
+        if (!double.IsFinite(available) || available <= 0)
+        { e.Handled = true; return; }
+        var measured = new FormattedText(text.Text, CultureInfo.CurrentCulture,
+            text.FlowDirection, new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch),
+            text.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(text).PixelsPerDip);
+        // Small tolerance prevents a tooltip from opening for subpixel rounding alone.
+        if (measured.WidthIncludingTrailingWhitespace <= available + 0.5) e.Handled = true;
+    }
+}
 
 internal static class ReceiptDocumentRenderer
 {
@@ -37,12 +81,43 @@ internal static class ReceiptDocumentRenderer
         if (branding is null || string.IsNullOrWhiteSpace(branding.FirmName)) throw new InvalidDataException("Invalid receipt branding.");
         return branding;
     }
-    internal static FlowDocument Build(PostedReceiptDocument receipt, ReceiptBranding branding, bool copy)
+    internal static void Validate(PostedReceiptDocument r)
     {
-        if (!receipt.TestOnly || receipt.ReceiptNumber <= 0 || receipt.Total <= 0 || receipt.Allocations is null || receipt.Instruments is null ||
-            receipt.Allocations.Length == 0 || receipt.Instruments.Length == 0 || receipt.Allocations.Any(a => a.Amount <= 0) || receipt.Instruments.Any(i => i.Amount <= 0) ||
-            receipt.Allocations.Sum(a => a.Amount) != receipt.Total || receipt.Instruments.Sum(i => i.Amount) != receipt.Total)
+        if (!r.TestOnly || r.ReceiptNumber <= 0 || r.Total <= 0 || r.PostedAt == default || r.SnapshotAt == default ||
+            r.Allocations is null || r.Instruments is null || r.Allocations.Length == 0 || r.Instruments.Length == 0 ||
+            r.Allocations.Any(x => x.Amount <= 0 || x.LineNo <= 0) || r.Instruments.Any(x => x.Amount <= 0 || x.LineNo <= 0) ||
+            r.Allocations.Select(x => x.LineNo).Distinct().Count() != r.Allocations.Length || r.Instruments.Select(x => x.LineNo).Distinct().Count() != r.Instruments.Length ||
+            r.Allocations.Sum(x => x.Amount) != r.Total || r.Instruments.Sum(x => x.Amount) != r.Total)
             throw new InvalidDataException("Invalid posted receipt document.");
+        var c = r.Correction ?? throw new InvalidDataException("Correction snapshot missing. Install migration 35.");
+        if (!c.TestOnly || c.ReceiptId <= 0 || c.ReceiptNumber != r.ReceiptNumber || c.ReceiptDate != r.ReceiptDate || c.ClientName != r.ClientName || c.Total != r.Total ||
+            c.ReversedAmount < 0 || c.RemainingAmount < 0 || c.ReversedAmount + c.RemainingAmount != r.Total ||
+            c.Instruments is null || c.Allocations is null || c.Events is null || c.Instruments.Length != r.Instruments.Length || c.Allocations.Length != r.Allocations.Length ||
+            c.Instruments.Select(x => x.LineNo).Distinct().Count() != c.Instruments.Length || c.Allocations.Select(x => x.LineNo).Distinct().Count() != c.Allocations.Length ||
+            r.Instruments.Any(x => !c.Instruments.Any(y => y.LineNo == x.LineNo && y.Amount == x.Amount && y.Method == x.Method)) ||
+            r.Allocations.Any(x => !c.Allocations.Any(y => y.LineNo == x.LineNo && y.Amount == x.Amount && y.Remaining >= 0 && y.Remaining <= y.Amount)) ||
+            c.Instruments.Where(x => x.Reversed).Sum(x => x.Amount) != c.ReversedAmount || c.Allocations.Sum(x => x.Remaining) != c.RemainingAmount ||
+            c.Events.Any(x => x.CorrectionId <= 0 || x.Amount <= 0 || x.Kind is not ("void" or "return") || x.EffectiveDate == default || x.RecordedAt == default || x.InstrumentLines is null || x.AllocationBreakdown is null) ||
+            c.Events.Select(x => x.CorrectionId).Distinct().Count() != c.Events.Length || c.Events.Sum(x => x.Amount) != c.ReversedAmount)
+            throw new InvalidDataException("Receipt correction identity or totals mismatch.");
+        var lines = c.Events.SelectMany(x => x.InstrumentLines).ToArray();
+        if (!lines.OrderBy(x => x).SequenceEqual(c.Instruments.Where(x => x.Reversed).Select(x => x.LineNo).OrderBy(x => x)) ||
+            c.Events.Any(e => e.InstrumentLines.Length == 0 || e.InstrumentLines.Any(n => !c.Instruments.Any(i => i.LineNo == n)) ||
+                c.Instruments.Where(i => e.InstrumentLines.Contains(i.LineNo)).Sum(i => i.Amount) != e.Amount ||
+                e.AllocationBreakdown.Any(a => a.Value <= 0 || !c.Allocations.Any(x => x.LineNo == a.Key)) || e.AllocationBreakdown.Values.Sum() != e.Amount) ||
+            c.Allocations.Any(a => c.Events.Sum(e => e.AllocationBreakdown.GetValueOrDefault(a.LineNo)) != a.Amount - a.Remaining))
+            throw new InvalidDataException("Correction line mapping mismatch.");
+        var expected = c.ReversedAmount == 0 ? "posted" : c.Events.Any(e => e.Kind == "void") ? "voided" : c.RemainingAmount == 0 ? "returned" : "partially_returned";
+        if (c.Status != expected || (expected == "voided" && (c.Events.Length != 1 || c.RemainingAmount != 0))) throw new InvalidDataException("Correction status mismatch.");
+    }
+    internal static string TitleFor(PostedReceiptDocument r, bool historical) => historical ? "PAYMENT RECEIPT" : r.Title;
+    internal static string InstrumentStatus(PostedReceiptDocument r, int line) => r.Correction!.Events.FirstOrDefault(e => e.InstrumentLines.Contains(line)) is { } e
+        ? (e.Kind == "void" ? "Voided" : "Returned") + $" · #{e.CorrectionId}" : "Not reversed";
+    internal static decimal Remaining(PostedReceiptDocument r, int line) => r.Correction!.Allocations.Single(x => x.LineNo == line).Remaining;
+    internal static string EventLabel(ReceiptCorrectionEvent e) => $"#{e.CorrectionId} · {e.Kind.ToUpperInvariant()} · {e.EffectiveDate:MM/dd/yyyy} · {Money(e.Amount)}\nReason: {e.Reason}\nCorrected by: {e.CorrectedBy ?? "—"}";
+    internal static FlowDocument Build(PostedReceiptDocument receipt, ReceiptBranding branding, bool copy, bool historical = false)
+    {
+        Validate(receipt);
         var doc = new FlowDocument
         {
             FontFamily = new FontFamily("Segoe UI"),
@@ -68,13 +143,16 @@ internal static class ReceiptDocumentRenderer
         Line(branding.FirmName, 24, true, TextAlignment.Center);
         if (!string.IsNullOrWhiteSpace(branding.Address)) Line(branding.Address.Replace("/n", "\n"), 11, false, TextAlignment.Center);
         if (!string.IsNullOrWhiteSpace(branding.Telephone)) Line(branding.Telephone, 11, false, TextAlignment.Center);
-        Line(copy ? "PAYMENT RECEIPT · COPY" : "PAYMENT RECEIPT", 18, true);
+        Line(TitleFor(receipt, historical) + (copy ? " · COPY" : ""), 18, true);
+        if (historical) Line("SUPERSEDED — HISTORICAL ORIGINAL — NOT PRINTABLE", 12, true);
         Line($"Receipt {receipt.ReceiptNumber:000000}     |     {receipt.ReceiptDate:MM/dd/yyyy}", 14, true);
         Line("Client credited: " + receipt.ClientName, 14, true);
-        Line("PAYMENT RECEIVED", 12, true);
+        Line("Posted by: " + receipt.Actor);
+        Line(receipt.Corrected && !historical ? "ORIGINAL PAYMENT INSTRUMENTS" : "PAYMENT RECEIVED", 12, true);
         foreach (var i in receipt.Instruments)
         {
             Line($"{i.Method}  —  {Money(i.Amount)}", 13, true);
+            if (receipt.Corrected && !historical) Line(InstrumentStatus(receipt, i.LineNo), 10, true);
             Line("Received from: " + i.Payer + (i.ThirdParty ? " (third-party payer)" : ""));
             // Only check-like references appear on customer copies.
             if (!string.IsNullOrWhiteSpace(i.Reference) && i.Method is ("Check" or "Money Order" or "Cashier's Check"))
@@ -86,8 +164,17 @@ internal static class ReceiptDocumentRenderer
             Line($"{a.Destination}  —  {Money(a.Amount)}  |  {a.Attorney}", 13, true);
             Line(string.IsNullOrWhiteSpace(a.Matter) ? "Client account — no matter" : a.Matter);
             Line(a.Purpose);
+            if (receipt.Corrected && !historical) Line("Remaining allocation credit: " + Money(Remaining(receipt, a.LineNo)), 11, true);
         }
-        Line("TOTAL RECEIVED   " + Money(receipt.Total), 22, true, TextAlignment.Right);
+        Line((receipt.Corrected ? "ORIGINAL TOTAL   " : "TOTAL RECEIVED   ") + Money(receipt.Total), 20, true, TextAlignment.Right);
+        if (receipt.Corrected && !historical)
+        {
+            Line("Reversed   " + Money(receipt.Correction!.ReversedAmount), 13, true, TextAlignment.Right);
+            Line("REMAINING RECEIPT CREDIT   " + Money(receipt.Correction.RemainingAmount), 18, true, TextAlignment.Right);
+            foreach (var e in receipt.Correction.Events) Line(EventLabel(e), 11);
+            Line("Correction of original receipt; no new payment. Remaining credit is not the current trust balance.", 10);
+        }
+        Line("Status as of: " + receipt.AsOf, 9);
         // Internal memo intentionally excluded from all customer-facing documents.
         Line("Acknowledgment of receipt only; not confirmation of bank settlement.", 10);
         return doc;
@@ -107,8 +194,7 @@ public partial class MainWindow
         {
             var receipt = await ReceiptReadHttp.GetFromJsonAsync<PostedReceiptDocument>($"/pos/receipt-documents/{number}");
             if (receipt is null || receipt.ReceiptNumber != number || !receipt.TestOnly) throw new InvalidDataException("Receipt identity mismatch.");
-            var correction = await FinancialCorrections.LoadReceipt(number);
-            if (correction.Total != receipt.Total) throw new InvalidDataException("Receipt correction total mismatch.");
+            ReceiptDocumentRenderer.Validate(receipt);
             var branding = ReceiptDocumentRenderer.ReadBranding();
             var window = new Window
             {
@@ -128,43 +214,75 @@ public partial class MainWindow
             Option(ReceiptLayout.FullLetter, "Letter — full page"); Option(ReceiptLayout.Thermal80, "Thermal — 80 mm"); Option(ReceiptLayout.Thermal58, "Thermal — 58 mm");
             if (ReceiptLayouts.IsTrust(receipt)) Option(ReceiptLayout.TrustActivity, "Trust activity sheet");
             var print = new Button { Content = "Print / PDF…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
+            var historical = new CheckBox { Content = "Historical original (view only)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 4), Visibility = receipt.Corrected ? Visibility.Visible : Visibility.Collapsed };
             var close = new Button { Content = "Close", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
             var status = new TextBlock { Margin = new Thickness(12, 4, 0, 8), TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Black };
-            toolbar.Children.Add(layoutPicker); toolbar.Children.Add(print); toolbar.Children.Add(close);
+            toolbar.Children.Add(layoutPicker); toolbar.Children.Add(print); toolbar.Children.Add(historical); toolbar.Children.Add(close);
             var top = new StackPanel(); top.Children.Add(toolbar); top.Children.Add(status);
             DockPanel.SetDock(top, Dock.Top); panel.Children.Add(top);
             var host = new ContentControl(); panel.Children.Add(host); window.Content = panel;
             FinancialCorrections.BlockViewerPrinting(window);
-            bool printBusy = false;
+            bool printBusy = false, layoutValid = false;
             window.Closing += (_, e) => { if (printBusy) e.Cancel = true; };
             ReceiptLayout CurrentLayout() => (ReceiptLayout)((ComboBoxItem)layoutPicker.SelectedItem).Tag;
+            bool Historical() => layoutPicker.SelectedItem is ComboBoxItem item &&
+                (ReceiptLayout)item.Tag != ReceiptLayout.TrustActivity && receipt.Corrected && historical.IsChecked == true;
+            string PreviewStatus(ReceiptLayout layout) => layout == ReceiptLayout.TrustActivity
+                ? "Internal trust worksheet · Ready to print"
+                : Historical() ? "Superseded original · View only"
+                : (receipt.Correction!.Status switch
+                {
+                    "voided" => "Voided receipt confirmation",
+                    "returned" => "Returned payment confirmation",
+                    "partially_returned" => "Amended receipt",
+                    _ => "Posted receipt"
+                }) + " · Ready to print";
             void Render()
             {
                 try
                 {
                     var layout = CurrentLayout();
-                    var document = ReceiptLayouts.Build(receipt, branding, copy, layout, ReceiptLayouts.PreviewSize(layout), out var note);
+                    // A trust worksheet is always a current internal document, never a historical receipt.
+                    historical.Visibility = receipt.Corrected && layout != ReceiptLayout.TrustActivity
+                        ? Visibility.Visible : Visibility.Collapsed;
+                    var document = ReceiptLayouts.Build(receipt, branding, copy, layout, ReceiptLayouts.PreviewSize(layout), out var note, Historical());
                     host.Content = document is FixedDocument fixedDoc
                         ? (object)new DocumentViewer { Document = fixedDoc, Zoom = 75 }
                         : new FlowDocumentPageViewer { Document = (FlowDocument)document, Zoom = 75 };
-                    status.Text = (correction.ReversedAmount > 0 ? "HISTORICAL ORIGINAL — " + correction.Summary + ". Printing blocked; see Financial Corrections. " : "Test document only. ") + note; print.IsEnabled = !printBusy && correction.ReversedAmount == 0;
+                    layoutValid = true;
+                    status.Text = PreviewStatus(layout) + (string.IsNullOrWhiteSpace(note) ? "" : "\n" + note);
+                    print.IsEnabled = !printBusy && !Historical();
                 }
-                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Receipt layout: " + ex.GetType().Name); host.Content = null; print.IsEnabled = false; status.Text = "Layout unavailable; receipt remains posted."; }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Receipt layout: " + ex.GetType().Name); host.Content = null; layoutValid = false; print.IsEnabled = false; status.Text = "Layout unavailable; receipt remains posted."; }
             }
-            layoutPicker.SelectionChanged += (_, _) => Render();
+            historical.Checked += (_, _) => Render(); historical.Unchecked += (_, _) => Render();
+            layoutPicker.SelectionChanged += (_, _) =>
+            {
+                if (layoutPicker.SelectedItem is null) return;
+                if (CurrentLayout() == ReceiptLayout.TrustActivity && historical.IsChecked == true)
+                    historical.IsChecked = false;
+                else Render();
+            };
             layoutPicker.SelectedItem = layoutPicker.Items.OfType<ComboBoxItem>().First(x => (ReceiptLayout)x.Tag == ReceiptLayouts.ReadDefault());
             close.Click += (_, _) => window.Close();
             print.Click += async (_, _) =>
             {
-                if (printBusy || correction.ReversedAmount > 0) return;
-                printBusy = true; print.IsEnabled = layoutPicker.IsEnabled = close.IsEnabled = false;
+                if (printBusy || Historical() || !layoutValid) return;
+                printBusy = true; print.IsEnabled = layoutPicker.IsEnabled = close.IsEnabled = historical.IsEnabled = false;
                 try
                 {
                     var layout = CurrentLayout();
                     var dialog = new PrintDialog();
                     if (dialog.ShowDialog() != true) { status.Text = "Print cancelled; receipt unchanged."; return; }
-                    correction = await FinancialCorrections.LoadReceipt(number);
-                    if (correction.Total != receipt.Total || correction.ReversedAmount > 0) { status.Text = "Historical original — " + correction.Summary + ". Printing blocked."; return; }
+                    var fresh = await ReceiptReadHttp.GetFromJsonAsync<PostedReceiptDocument>($"/pos/receipt-documents/{number}");
+                    if (fresh is null || fresh.ReceiptNumber != number) throw new InvalidDataException("Receipt identity mismatch.");
+                    ReceiptDocumentRenderer.Validate(fresh);
+                    // Compare all projected document fields except the read timestamp. A changed receipt requires review and another explicit print click.
+                    bool changed = JsonSerializer.Serialize(receipt with { SnapshotAt = default }) != JsonSerializer.Serialize(fresh with { SnapshotAt = default });
+                    receipt = fresh;
+                    if (changed) { Render(); status.Text = "Receipt status or attribution changed. Review the refreshed document, then print again."; return; }
+                    Render();
+                    if (!layoutValid) return;
                     var width = dialog.PrintableAreaWidth; var height = dialog.PrintableAreaHeight;
                     if (ReceiptLayouts.IsThermal(layout))
                     {
@@ -248,7 +366,7 @@ public partial class MainWindow
                 }
                 catch (InvalidOperationException ex) { status.Text = ex.Message + " Original receipt retained."; }
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Receipt print: " + ex.GetType().Name); status.Text = "Print not confirmed; original receipt retained. Recheck correction status before retrying."; }
-                finally { printBusy = false; layoutPicker.IsEnabled = close.IsEnabled = true; print.IsEnabled = correction.ReversedAmount == 0; }
+                finally { printBusy = false; layoutPicker.IsEnabled = close.IsEnabled = historical.IsEnabled = true; print.IsEnabled = layoutValid && !Historical(); }
             };
             NeoLaw.SharedUI.NeoLawWindowTheme.Attach(window);
             owner.IsEnabled = wasEnabled;
@@ -299,9 +417,15 @@ public partial class MainWindow
             Background = Brushes.White,
             Foreground = Brushes.Black
         };
-        void Column(string title, string field, double width, string? format = null)
-        { var binding = new Binding(field); if (format is not null) binding.StringFormat = format; list.Columns.Add(new DataGridTextColumn { Header = title, Binding = binding, Width = new DataGridLength(width) }); }
-        Column("Receipt", "ReceiptNumber", 85, "000000"); Column("Date", "ReceiptDate", 100, "MM/dd/yyyy"); Column("Client", "ClientName", 230); Column("Account", "Destination", 90); Column("Original", "Total", 100, "C2"); Column("Reversed", "ReversedAmount", 100, "C2"); Column("Remaining", "RemainingAmount", 100, "C2"); Column("Status", "Status", 145);
+        void Column(string title, string field, double width, string? format = null, bool flexible = false)
+        {
+            var binding = new Binding(field); if (format is not null) binding.StringFormat = format;
+            var style = new Style(typeof(TextBlock), DataGridTextColumn.DefaultElementStyle);
+            GridOverflowToolTip.Apply(style);
+            if (format == "C2") style.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right));
+            list.Columns.Add(new DataGridTextColumn { Header = title, Binding = binding, Width = new DataGridLength(width, flexible ? DataGridLengthUnitType.Star : DataGridLengthUnitType.Pixel), MinWidth = flexible ? 65 : width, ElementStyle = style });
+        }
+        Column("Receipt", "ReceiptNumber", 76, "000000"); Column("Date", "ReceiptDate", 89, "MM/dd/yyyy"); Column("Client", "ClientName", 1.5, flexible: true); Column("Posted by", "PostedByLabel", 1, flexible: true); Column("Account", "Destination", 77); Column("Original", "Total", 100, "C2"); Column("Reversed", "ReversedAmount", 100, "C2"); Column("Remaining", "RemainingAmount", 100, "C2"); Column("Status", "Status", 1, flexible: true);
         panel.Children.Add(list); window.Content = panel;
         ReceiptHistoryRow[] rows = Array.Empty<ReceiptHistoryRow>(); string activeQuery = ""; bool busy = false;
         async Task Load(bool next)

@@ -118,9 +118,7 @@ internal sealed class DepositBuilderWindow : Window
         var binding = new Binding(property);
         if (format != null) binding.StringFormat = format;
         var style = new Style(typeof(TextBlock), DataGridTextColumn.DefaultElementStyle);
-        style.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
-        style.Setters.Add(new Setter(TextBlock.TextWrappingProperty, TextWrapping.NoWrap));
-        style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new Binding(property)));
+        GridOverflowToolTip.Apply(style);
         if (format == "C2")
             style.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right));
         grid.Columns.Add(new DataGridTextColumn
