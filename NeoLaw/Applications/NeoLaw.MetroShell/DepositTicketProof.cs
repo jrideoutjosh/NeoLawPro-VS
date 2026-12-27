@@ -21,6 +21,20 @@ internal static class DepositTicketProof
     private const int MaxChecks = 27;
     private static readonly CultureInfo Us = CultureInfo.GetCultureInfo("en-US");
     private static string Money(decimal n) => n.ToString("C2", Us);
+    // A display-name hint, not a verified legal surname. Keep receipt/line identity authoritative.
+    private static string ClientHint(string name)
+    {
+        var words = (name ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return "—";
+        var normalized = string.Join(" ", words);
+        string Key(string word) => word.TrimEnd('.', ',').ToUpperInvariant();
+        if (words.Any(w => Key(w) is "LLC" or "LLP" or "INC" or "CORP" or "LTD" or "TRUST" or "ESTATE" or "COMPANY" or "FOUNDATION" or "ASSOCIATION" or "BANK")) return normalized;
+        int comma = normalized.IndexOf(',');
+        if (comma > 0) return normalized[..comma].Trim();
+        int last = words.Length - 1;
+        while (last > 0 && Key(words[last]) is "JR" or "SR" or "II" or "III" or "IV" or "V") last--;
+        return words[last];
+    }
     private static bool TryCash(string text, out decimal amount) =>
         decimal.TryParse(text, NumberStyles.AllowDecimalPoint, Us, out amount) && amount >= 0 && decimal.Round(amount, 2) == amount;
     private static TextBlock Label(string text, double size = 12, bool bold = false) => new()
@@ -194,10 +208,24 @@ internal static class DepositTicketProof
         }
         Line(Left, y0, Left, y0 + stepRow * rowH); Line(step, y0 + stepRow * rowH, step, end);
         foreach (var x in new[] { xDollar, xCent, Right }) Line(x, y0, x, end);
-        void Cell(int row, string desc, decimal? amount = null, bool bold = false)
+        void Cell(int row, string desc, decimal? amount = null, bool bold = false, string? clientHint = null)
         {
             double x = RowLeft(row), y = y0 + row * rowH + 1;
-            Text(desc, x + 3, y, xDollar - x - 6, rowH - 2, 8.5, bold);
+            if (clientHint is null) Text(desc, x + 3, y, xDollar - x - 6, rowH - 2, 8.5, bold);
+            else
+            {
+                // Reserve the entire receipt/line prefix; only the name hint may be shortened.
+                double available = xDollar - x - 6;
+                var prefix = new TextBlock { Text = desc, FontFamily = new FontFamily("Arial"), FontSize = 8.5, TextWrapping = TextWrapping.NoWrap, Foreground = Brushes.Black };
+                prefix.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                double prefixWidth = Math.Ceiling(prefix.DesiredSize.Width) + 3;
+                if (prefixWidth >= available || prefix.DesiredSize.Height > rowH - 2) throw new InvalidDataException("Receipt identifier does not fit the ticket.");
+                Place(prefix, x + 3, y);
+                var hint = new TextBlock { Text = clientHint, FontFamily = new FontFamily("Arial"), FontSize = 8.5, Width = available - prefixWidth, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Brushes.Black };
+                hint.Measure(new Size(hint.Width, double.PositiveInfinity));
+                if (hint.DesiredSize.Height > rowH - 2) throw new InvalidDataException("Client identifier does not fit ticket row height.");
+                Place(hint, x + 3 + prefixWidth, y);
+            }
             if (amount.HasValue)
             {
                 var n = amount.Value; var d = decimal.Truncate(n); var cents = (n - d) * 100;
@@ -209,8 +237,8 @@ internal static class DepositTicketProof
         Cell(1, "CURRENCY", currency); Cell(2, "COINS", coins); Cell(3, "CHECKS — LIST EACH SEPARATELY", null, true);
         for (int i = 0; i < MaxChecks; i++)
         {
-            var description = i < checks.Length ? $"{i + 1}. {checks[i].ReceiptLabel}" : $"{i + 1}.";
-            Cell(i + 4, description, i < checks.Length ? checks[i].Amount : null);
+            var description = i < checks.Length ? $"{i + 1}. {checks[i].ReceiptNumber:000000}/{checks[i].LineNo}" : $"{i + 1}.";
+            Cell(i + 4, description, i < checks.Length ? checks[i].Amount : null, clientHint: i < checks.Length ? ClientHint(checks[i].ClientName) : null);
         }
         Cell(31, "ATTACHED LIST", checks.Length > MaxChecks ? checks.Skip(MaxChecks).Sum(x => x.Amount) : null, true);
         Cell(32, "TOTAL DEPOSIT", doc.Total, true);
@@ -232,17 +260,17 @@ internal static class DepositTicketProof
             var page = new FixedPage { Width = 816, Height = 1056, Background = Brushes.White };
             void Put(string text, double x, double y, double width, bool bold = false, TextAlignment align = TextAlignment.Left)
             {
-                var t = new TextBlock { Text = text, Width = width, FontFamily = new FontFamily("Arial"), FontSize = 13, FontWeight = bold ? FontWeights.Bold : FontWeights.Normal, Foreground = Brushes.Black, TextAlignment = align };
+                var t = new TextBlock { Text = text, Width = width, FontFamily = new FontFamily("Arial"), FontSize = 13, FontWeight = bold ? FontWeights.Bold : FontWeights.Normal, Foreground = Brushes.Black, TextAlignment = align, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
                 FixedPage.SetLeft(t, x); FixedPage.SetTop(t, y); page.Children.Add(t);
             }
             Put("TEST PROOF — NOT FOR DEPOSIT · ADDITIONAL CHECK LIST", 48, 48, 720, true, TextAlignment.Center);
             Put($"{doc.GroupLabel} | {doc.Fund} | {doc.DepositDate:MM/dd/yyyy} | Page {p + 1} of {pages}", 48, 82, 720, true);
-            Put("Item / Receipt / instrument", 48, 120, 460, true); Put("Amount", 570, 120, 198, true, TextAlignment.Right);
+            Put("Item / Receipt / instrument / client hint", 48, 120, 500, true); Put("Amount", 570, 120, 198, true, TextAlignment.Right);
             var batch = items.Skip(p * pageSize).Take(pageSize).ToArray();
             for (int i = 0; i < batch.Length; i++)
             {
                 var item = batch[i]; double y = 150 + i * 24;
-                Put($"{MaxChecks + p * pageSize + i + 1}.  {item.ReceiptLabel}  |  {item.Method}", 48, y, 500);
+                Put($"{MaxChecks + p * pageSize + i + 1}.  {item.ReceiptLabel}  |  {item.Method}  |  {ClientHint(item.ClientName)}", 48, y, 500);
                 Put(Money(item.Amount), 570, y, 198, false, TextAlignment.Right);
             }
             Put("Page subtotal", 48, 900, 400, true); Put(Money(batch.Sum(x => x.Amount)), 570, 900, 198, true, TextAlignment.Right);
