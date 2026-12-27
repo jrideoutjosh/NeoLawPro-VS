@@ -789,6 +789,7 @@ app.MapNeoLawHealth();
 app.MapNeoLawReceipts();
 app.MapNeoLawReceiptDocuments();
 app.MapNeoLawDeposits();
+app.MapNeoLawDocumentIssuance();
 app.MapNeoLawDepositEvidence();
 app.MapNeoLawCorrections();
 app.MapNeoLawAuth();

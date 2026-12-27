@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Markup;
 using System.Windows.Media;
@@ -44,10 +45,10 @@ internal static class DepositItemization
         }
         return grid;
     }
-    private static StackPanel Header(DepositDocument doc, ReceiptBranding branding, double width, DateTimeOffset checkedAt)
+    private static StackPanel Header(DepositDocument doc, ReceiptBranding branding, double width, DateTimeOffset checkedAt, DocumentIssue? issue)
     {
         var panel = new StackPanel { Width = width };
-        panel.Children.Add(Text("TEST COPY — INTERNAL WORKSHEET ONLY", 10, true, TextAlignment.Center));
+        panel.Children.Add(Text(issue is null ? "TEST COPY — PREVIEW — NOT ISSUED" : "TEST COPY — CONTROLLED INTERNAL DOCUMENT", 10, true, TextAlignment.Center));
         var grid = new Grid(); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) }); grid.ColumnDefinitions.Add(new ColumnDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
         if (ReceiptLayouts.Logo(branding) is ImageSource logo) grid.Children.Add(new Image { Source = logo, Width = 52, Height = 52, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top });
         var center = new StackPanel(); Grid.SetColumn(center, 1); grid.Children.Add(center);
@@ -56,7 +57,7 @@ internal static class DepositItemization
         panel.Children.Add(Text($"Group {doc.GroupLabel}   |   Intended deposit date: {doc.DepositDate:MM/dd/yyyy}", 12, true));
         panel.Children.Add(Text("Reference: " + (string.IsNullOrWhiteSpace(doc.Reference) ? "—" : doc.Reference), 11));
         panel.Children.Add(Text("Prepared by: " + (doc.PreparedBy ?? "—"), 11));
-        panel.Children.Add(Text($"Return status retrieved: {checkedAt.ToLocalTime():MM/dd/yyyy HH:mm:ss zzz} · Not bank confirmation", 10));
+        panel.Children.Add(Text($"Financial snapshot as of: {checkedAt.ToLocalTime():MM/dd/yyyy HH:mm:ss zzz} · Not bank confirmation", 10));
         panel.Children.Add(Row(width, ["Receipt / line", "Client / payer", "Attorney", "Method / ref.", "Posted by", "Status", "Amount"], true)); return panel;
     }
     private static StackPanel Summary(DepositDocument doc, double width, CorrectionDepositReview review)
@@ -95,11 +96,11 @@ internal static class DepositItemization
     private static bool SameReview(CorrectionDepositReview a, CorrectionDepositReview b) =>
         a.GroupId == b.GroupId && a.RequestKey == b.RequestKey && a.Returns.OrderBy(x => x.ReceiptNumber).ThenBy(x => x.LineNo)
             .SequenceEqual(b.Returns.OrderBy(x => x.ReceiptNumber).ThenBy(x => x.LineNo));
-    internal static FixedDocument Build(DepositDocument doc, ReceiptBranding branding, CorrectionDepositReview review, DateTimeOffset checkedAt)
+    internal static FixedDocument Build(DepositDocument doc, ReceiptBranding branding, CorrectionDepositReview review, DateTimeOffset checkedAt, DocumentIssue? issue = null)
     {
-        doc.Validate(); ValidateReview(doc, review); const double pageWidth = 816, pageHeight = 1056, margin = 48, width = pageWidth - 2 * margin, footerHeight = 30;
+        doc.Validate(); ValidateReview(doc, review); const double pageWidth = 816, pageHeight = 1056, margin = 48, width = pageWidth - 2 * margin, footerHeight = 64;
         double bottom = pageHeight - margin - footerHeight;
-        var prototype = Header(doc, branding, width, checkedAt); var headHeight = HeightOf(prototype, width);
+        var prototype = Header(doc, branding, width, checkedAt, issue); var headHeight = HeightOf(prototype, width);
         var summaryHeight = HeightOf(Summary(doc, width, review), width);
         double room = bottom - margin - headHeight - summaryHeight - 12;
         if (room < 50) throw new InvalidDataException("Header leaves no printable room.");
@@ -117,10 +118,15 @@ internal static class DepositItemization
         {
             var page = new FixedPage { Width = pageWidth, Height = pageHeight, Background = Brushes.White };
             void Place(UIElement element, double y) { FixedPage.SetLeft(element, margin); FixedPage.SetTop(element, y); page.Children.Add(element); }
-            var rows = Header(doc, branding, width, checkedAt); foreach (var item in batches[i]) rows.Children.Add(ItemRow(item, width, review)); Place(rows, margin);
+            var rows = Header(doc, branding, width, checkedAt, issue); foreach (var item in batches[i]) rows.Children.Add(ItemRow(item, width, review)); Place(rows, margin);
             if (i == batches.Count - 1) Place(Summary(doc, width, review), bottom - summaryHeight);
             else Place(Text("Continued on next page — deposit grand total on final page.", 11, true), bottom - 20);
-            var footer = Text($"NeoLaw · {doc.GroupLabel} · Page {i + 1} of {batches.Count}", 10, false, TextAlignment.Center); footer.Width = width; Place(footer, pageHeight - margin - 24);
+            var footer = Text(issue is null
+                ? $"PREVIEW — NOT ISSUED · {doc.GroupLabel} · Page {i + 1} of {batches.Count}"
+                : $"CONTROLLED DOCUMENT · {doc.GroupLabel} · REV-{issue.RevisionNo:000} · ISS-{issue.IssuanceNo:000}\nIssued by: {issue.StaffName} · {issue.IssuedAt.ToLocalTime():MM/dd/yyyy HH:mm:ss zzz}\nPage {i + 1} of {batches.Count}", 10, false, TextAlignment.Center);
+            footer.Width = width;
+            if (HeightOf(footer, width) > footerHeight - 4) throw new InvalidDataException("Issuance footer exceeds printable area.");
+            Place(footer, bottom + 4);
             var content = new PageContent(); ((IAddChild)content).AddChild(page); fixedDoc.Pages.Add(content);
         }
         return fixedDoc;
@@ -130,47 +136,69 @@ internal static class DepositItemization
         doc.Validate(); var branding = ReceiptDocumentRenderer.ReadBranding();
         var window = new Window { Owner = owner, Title = $"{doc.GroupLabel} · Deposit itemization · TEST ONLY", Width = 850, Height = 790, MaxHeight = SystemParameters.WorkArea.Height, MaxWidth = SystemParameters.WorkArea.Width, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Brushes.White, Foreground = Brushes.Black };
         var panel = new DockPanel(); var top = new StackPanel { Margin = new Thickness(10) }; var buttons = new WrapPanel();
-        var print = new Button { Content = "Print / PDF…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) }; var close = new Button { Content = "Close", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
+        var print = new Button { Content = "Issue & print…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) }; var close = new Button { Content = "Close", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
         var ticketProof = new Button { Content = "Bank ticket proof…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
         var evidence = new Button { Content = "Bank acknowledgment…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
         evidence.Click += (_, _) => DepositEvidence.Show(window, doc);
-        buttons.Children.Add(print); buttons.Children.Add(ticketProof); buttons.Children.Add(evidence); var refresh = new Button { Content = "Refresh return status", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) }; buttons.Children.Add(refresh); buttons.Children.Add(close); top.Children.Add(buttons);
+        var recover = new Button { Content = "Recover issuance…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) }; buttons.Children.Add(print); buttons.Children.Add(recover); buttons.Children.Add(ticketProof); buttons.Children.Add(evidence); var refresh = new Button { Content = "Refresh return status", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) }; buttons.Children.Add(refresh); buttons.Children.Add(close); top.Children.Add(buttons);
 
         var status = Text("Checking deposit return status…", 12); top.Children.Add(status); DockPanel.SetDock(top, Dock.Top); panel.Children.Add(top);
         var viewer = new DocumentViewer { Zoom = 75 }; panel.Children.Add(viewer); window.Content = panel;
         FinancialCorrections.BlockViewerPrinting(window);
-        CorrectionDepositReview? review = null; bool busy = false;
-        void Enable() { print.IsEnabled = !busy && review != null && viewer.Document != null; ticketProof.IsEnabled = print.IsEnabled && review!.Returns.Length == 0; refresh.IsEnabled = evidence.IsEnabled = close.IsEnabled = !busy; }
+        using var issuance = new ControlledDepositIssuance();
+        CorrectionDepositReview? review = null; DocumentPreview? preview = null; bool busy = false;
+        void Enable()
+        {
+            print.IsEnabled = !busy && issuance.CanPrint && !issuance.HasPending && preview != null && viewer.Document != null;
+            recover.IsEnabled = !busy && issuance.CanPrint && issuance.HasPending;
+            ticketProof.IsEnabled = !busy && review != null && review.Returns.Length == 0;
+            refresh.IsEnabled = evidence.IsEnabled = close.IsEnabled = !busy;
+        }
         async System.Threading.Tasks.Task Check()
         {
-            review = null; viewer.Document = null;
-            var current = await FinancialCorrections.LoadDeposit(doc);
-            var currentDocument = Build(doc, branding, current, DateTimeOffset.Now);
-            viewer.Document = currentDocument; review = current;
-            status.Text = review.Returns.Length == 0 ? "Current itemization · bank reconciliation pending" : "Current itemization · subsequent returns shown · bank review required. Bank ticket blocked.";
+            review = null; preview = null; viewer.Document = null;
+            if (issuance.CanPrint)
+            {
+                var current = await issuance.Preview(doc.GroupId);
+                if (current.Snapshot.Document.RequestKey != doc.RequestKey) throw new InvalidDataException("Deposit identity changed.");
+                viewer.Document = Build(current.Snapshot.Document, branding, current.Snapshot.CorrectionReview, current.ObservedAt);
+                review = current.Snapshot.CorrectionReview; preview = current;
+            }
+            else
+            {
+                review = await FinancialCorrections.LoadDeposit(doc);
+                viewer.Document = Build(doc, branding, review, DateTimeOffset.Now);
+            }
+            status.Text = (review.Returns.Length == 0 ? "Current itemization · bank reconciliation pending." : "Subsequent returns shown · bank review required. Bank ticket blocked.")
+                + (issuance.HasPending ? " Unresolved issuance: use Recover issuance before printing." : !issuance.CanPrint ? " Read-only: printing not authorized." : " Preview — not issued.");
         }
-        async System.Threading.Tasks.Task Run(Func<System.Threading.Tasks.Task> action) { if (busy) return; busy = true; Enable(); try { await action(); } catch (Exception ex) { review = null; viewer.Document = null; status.Text = "Deposit status or operation unavailable. Printing blocked until verified. " + ex.Message; } finally { busy = false; Enable(); } }
+        async System.Threading.Tasks.Task Run(Func<System.Threading.Tasks.Task> action)
+        {
+            if (busy) return; busy = true; Enable();
+            try { await action(); }
+            catch (Exception ex) { preview = null; review = null; viewer.Document = null; status.Text = ex.Message + (issuance.HasPending ? " Exact issuance retained. Recover before printing; do not reprint blindly." : " Refresh before retrying."); }
+            finally { busy = false; Enable(); }
+        }
         refresh.Click += async (_, _) => await Run(Check); window.Loaded += async (_, _) => await Run(Check);
         window.Closing += (_, e) => { if (busy) e.Cancel = true; };
         ticketProof.Click += async (_, _) => await Run(async () => { await Check(); if (review!.Returns.Length == 0) { DepositTicketProof.Show(window, doc); await Check(); } });
-        Enable();
-        close.Click += (_, _) => window.Close();
+        recover.Click += async (_, _) => await Run(async () => { var result = await issuance.Recover(); await Check(); status.Text = result + " " + status.Text; });
+        close.Click += (_, _) => window.Close(); Enable();
         print.Click += async (_, _) => await Run(async () =>
         {
-            try
+            var previous = preview ?? throw new InvalidOperationException("Refresh the document before printing.");
+            var dialog = new PrintDialog { UserPageRangeEnabled = false, SelectedPagesEnabled = false, CurrentPageEnabled = false };
+            if (dialog.ShowDialog() != true) { status.Text = "Print cancelled; no issuance created."; return; }
+            string printer = ControlledDepositIssuance.ValidatePrinter(dialog);
+            await Check();
+            if (preview!.SnapshotHash != previous.SnapshotHash) { status.Text = "Document changed. Review the refreshed preview and print again."; return; }
+            var result = await issuance.Print(preview, printer, issue =>
             {
-                var dialog = new PrintDialog(); if (dialog.ShowDialog() != true) { status.Text = "Print cancelled; deposit unchanged."; return; }
-                var ticket = dialog.PrintTicket; var caps = dialog.PrintQueue.GetPrintCapabilities(ticket);
-                var media = ticket.PageMediaSize; double w = media?.Width ?? caps.OrientedPageMediaWidth ?? 0, h = media?.Height ?? caps.OrientedPageMediaHeight ?? 0;
-                var area = caps.PageImageableArea;
-                if (Math.Abs(w - 816) > 5 || Math.Abs(h - 1056) > 5 || area == null || area.OriginWidth > 48 || area.OriginHeight > 48 || area.OriginWidth + area.ExtentWidth < 768 || area.OriginHeight + area.ExtentHeight < 1008)
-                    throw new InvalidOperationException("Select portrait US Letter with printable margins of at most 0.5 inch.");
-                var previous = review ?? throw new InvalidOperationException("Refresh return status before printing.");
-                await Check();
-                if (!SameReview(previous, review!)) { status.Text = "Deposit return status changed. Review the refreshed document and print again."; return; }
-                dialog.PrintDocument(((FixedDocument)viewer.Document).DocumentPaginator, $"NeoLaw TEST {doc.GroupLabel} itemization"); status.Text = "Print job submitted; bank deposit status unchanged.";
-            }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Deposit print: " + ex.GetType().Name); status.Text = "Print unsuccessful. Check portrait US Letter and return status before retrying. " + ex.Message; }
+                var issued = Build(issue.Snapshot.Document, branding, issue.Snapshot.CorrectionReview, issue.IssuedAt, issue);
+                if (ControlledDepositIssuance.ValidatePrinter(dialog) != printer) throw new InvalidOperationException("Printer changed.");
+                return () => dialog.PrintDocument(issued.DocumentPaginator, $"NeoLaw TEST {doc.GroupLabel} REV-{issue.RevisionNo:000} ISS-{issue.IssuanceNo:000}");
+            });
+            await Check(); status.Text = result + " " + status.Text;
         });
         NeoLaw.SharedUI.NeoLawWindowTheme.Attach(window); window.ShowDialog();
     }
