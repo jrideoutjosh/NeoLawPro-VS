@@ -122,8 +122,8 @@ internal static class ReceiptLayouts
         note = "";
         if (layout == ReceiptLayout.TrustActivity)
         {
-            if (!IsTrust(r)) throw new InvalidOperationException("Trust activity sheets require a Trust receipt.");
-            return TrustSheet(r, b, size, reprint);
+            if (!IndividualTrustActivity.Eligible(r)) throw new InvalidOperationException("Receipt is not eligible for activity sheets.");
+            return IndividualTrustActivity.Build(r, b, size, reprint);
         }
         if (IsThermal(layout)) return Flow(r, b, reprint, "CLIENT COPY", size, true, historical);
         var fixedDoc = new FixedDocument(); fixedDoc.DocumentPaginator.PageSize = size;
@@ -176,68 +176,6 @@ internal static class ReceiptLayouts
         }
         var title = blocks.First(p => new TextRange(p.ContentStart, p.ContentEnd).Text.StartsWith(ReceiptDocumentRenderer.TitleFor(r, historical), StringComparison.Ordinal));
         title.Inlines.Clear(); title.Inlines.Add(new Run(ReceiptDocumentRenderer.TitleFor(r, historical) + " · " + designation + (reprint ? " · REPRINT" : "")));
-        return doc;
-    }
-    private static FlowDocument TrustSheet(PostedReceiptDocument r, ReceiptBranding b, Size size, bool reprint)
-    {
-        if (size.Width < 650 || size.Height < 850) throw new InvalidOperationException("Trust activity sheets require letter paper in portrait orientation.");
-        var doc = new FlowDocument { FontFamily = new FontFamily("Segoe UI"), FontSize = 12, Foreground = Brushes.Black, Background = Brushes.White, PageWidth = size.Width, PageHeight = size.Height, PagePadding = new Thickness(32), ColumnWidth = size.Width - 64 };
-        void Line(string text, double sz = 12, bool bold = false) => doc.Blocks.Add(new Paragraph(new Run(text)) { FontSize = sz, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, Margin = new Thickness(0, 0, 0, 3) });
-        Line("TEST COPY — INTERNAL WORKSHEET ONLY", 10, true);
-        var header = new Grid { Width = size.Width - 64 };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(55) });
-        header.ColumnDefinitions.Add(new ColumnDefinition());
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(55) });
-        if (Logo(b) is ImageSource logo) header.Children.Add(new Image { Source = logo, Width = 45, Height = 45, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top });
-        var heading = new StackPanel(); Grid.SetColumn(heading, 1); header.Children.Add(heading);
-        foreach (var t in new[] { Text(b.FirmName, 18, true), Text("TRUST ACTIVITY SHEET" + (reprint ? " · REPRINT" : ""), 17, true) }) { t.TextAlignment = TextAlignment.Center; heading.Children.Add(t); }
-        doc.Blocks.Add(new BlockUIContainer(header) { Margin = new Thickness(0, 0, 0, 5) });
-        Line($"Receipt {r.ReceiptNumber:000000}  |  Received {r.ReceiptDate:MM/dd/yyyy}", 12, true);
-        Line("Client credited: " + r.ClientName, 13, true);
-        Line("Posted by: " + r.Actor + " | Status as of: " + r.AsOf, 10);
-        if (r.Corrected) Line(r.Title + " — current receipt activity; not a current trust ledger", 12, true);
-        Line("Bank deposit date: ________________   Deposit group: __________________");
-        Line("ORIGINAL INSTRUMENTS", 10, true);
-        foreach (var i in r.Instruments)
-            Line($"{i.LineNo}. {i.Method}: {ReceiptDocumentRenderer.Money(i.Amount)}  |  Payer: {i.Payer}" + (i.ThirdParty ? " (third-party)" : "") + (string.IsNullOrWhiteSpace(i.Reference) ? "" : "  |  Ref: " + i.Reference)
-                + (r.Corrected ? "  |  " + ReceiptDocumentRenderer.InstrumentStatus(r, i.LineNo) : ""));
-        foreach (var a in r.Allocations)
-            Line($"{a.Attorney}  |  {ReceiptDocumentRenderer.Money(a.Amount)}  |  {a.Matter}  |  {a.Purpose}"
-                + (r.Corrected ? "  |  Remaining: " + ReceiptDocumentRenderer.Money(ReceiptDocumentRenderer.Remaining(r, a.LineNo)) : ""));
-        if (r.Corrected)
-        {
-            Line("RECORDED CORRECTIONS", 10, true);
-            foreach (var e in r.Correction!.Events) Line(ReceiptDocumentRenderer.EventLabel(e), 10);
-            Line("Reversed: " + ReceiptDocumentRenderer.Money(r.Correction.ReversedAmount)
-                + "  |  Remaining receipt-stage credit: " + ReceiptDocumentRenderer.Money(r.Correction.RemainingAmount), 11, true);
-            Line("Receipt-stage reversals are not bank disbursements. Reconcile actual bank and client balances separately.", 10);
-        }
-        Line("ORIGINAL TRUST RECEIPT: " + ReceiptDocumentRenderer.Money(r.Total), 15, true);
-        Line("Subsequent activity — record only activity attributable to this receipt; reconcile to client ledger.", 10);
-        var table = new Table { CellSpacing = 0, Margin = new Thickness(0, 5, 0, 5) };
-        double tableWidth = size.Width - 64 - 4;
-        foreach (var fraction in new[] { .12, .40, .15, .17, .16 }) table.Columns.Add(new TableColumn { Width = new GridLength(tableWidth * fraction, GridUnitType.Pixel) });
-        var group = new TableRowGroup(); table.RowGroups.Add(group);
-        void Row(string[] values, bool header = false)
-        {
-            var row = new TableRow(); group.Rows.Add(row);
-            for (int col = 0; col < values.Length; col++) row.Cells.Add(new TableCell(new Paragraph(new Run(values[col])) { Margin = new Thickness(3, 0, 3, 0), TextAlignment = col >= 2 ? (header ? TextAlignment.Center : TextAlignment.Right) : TextAlignment.Left, LineHeight = header ? 16 : 24, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, FontSize = 11, FontWeight = header ? FontWeights.Bold : FontWeights.Normal }) { BorderBrush = Brushes.Gray, BorderThickness = new Thickness(.5), Padding = new Thickness(0), Background = header ? Brushes.WhiteSmoke : Brushes.White });
-        }
-        Row(new[] { "Date", "Activity / payee / reference", "Deposit", "Disbursement", "Balance" }, true);
-        Row(new[] { r.ReceiptDate.ToString("MM/dd/yy", CultureInfo.InvariantCulture), "Original receipt", ReceiptDocumentRenderer.Money(r.Total), "", ReceiptDocumentRenderer.Money(r.Total) });
-        if (r.Corrected)
-        {
-            // Do not represent receipt-stage reversals as actual bank disbursements or ledger balances.
-            foreach (var e in r.Correction!.Events)
-                Row(new[] { e.EffectiveDate.ToString("MM/dd/yy", CultureInfo.InvariantCulture), $"Receipt correction #{e.CorrectionId} — {e.Kind} ({ReceiptDocumentRenderer.Money(e.Amount)} reversed)", "", "", "" });
-        }
-        for (int n = 0; n < 9; n++) Row(new[] { " ", " ", " ", " ", " " });
-        doc.Blocks.Add(table);
-        Line("Activity types: filing fee · service fee · attorney draw · refund · other.", 10);
-        Line("Notes: __________________________________________________________________");
-        Line("_________________________________________________________________________");
-        Line("Entered by: ______________________   Reviewed by: ______________________");
-        Line($"NeoLaw · Receipt {r.ReceiptNumber:000000} · Not a bank deposit confirmation", 10);
         return doc;
     }
 }

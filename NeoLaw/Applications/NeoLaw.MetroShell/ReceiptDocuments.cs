@@ -212,7 +212,7 @@ public partial class MainWindow
             void Option(ReceiptLayout layout, string label) => layoutPicker.Items.Add(new ComboBoxItem { Content = label, Tag = layout });
             Option(ReceiptLayout.HalfLetter, "Letter — half page"); Option(ReceiptLayout.DualLetter, "Letter — dual copy");
             Option(ReceiptLayout.FullLetter, "Letter — full page"); Option(ReceiptLayout.Thermal80, "Thermal — 80 mm"); Option(ReceiptLayout.Thermal58, "Thermal — 58 mm");
-            if (ReceiptLayouts.IsTrust(receipt)) Option(ReceiptLayout.TrustActivity, "Trust activity sheet");
+            if (IndividualTrustActivity.Eligible(receipt)) Option(ReceiptLayout.TrustActivity, IndividualTrustActivity.Heading(receipt));
             var print = new Button { Content = "Print / PDF…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
             var historical = new CheckBox { Content = "Historical original (view only)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 4), Visibility = receipt.Corrected ? Visibility.Visible : Visibility.Collapsed };
             var close = new Button { Content = "Close", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
@@ -228,7 +228,7 @@ public partial class MainWindow
             bool Historical() => layoutPicker.SelectedItem is ComboBoxItem item &&
                 (ReceiptLayout)item.Tag != ReceiptLayout.TrustActivity && receipt.Corrected && historical.IsChecked == true;
             string PreviewStatus(ReceiptLayout layout) => layout == ReceiptLayout.TrustActivity
-                ? "Internal trust worksheet · Ready to print"
+                ? "Individual activity worksheet · Retain prior handwritten sheets"
                 : Historical() ? "Superseded original · View only"
                 : (receipt.Correction!.Status switch
                 {
@@ -356,6 +356,14 @@ public partial class MainWindow
                         dialog.PrintDocument(thermalPaginator, $"NeoLaw TEST {layout} {number:000000}");
                         status.Text = "Print job submitted (not delivery confirmation). " + thermalNote;
                         return;
+                    }
+                    else if (layout == ReceiptLayout.TrustActivity)
+                    {
+                        var ticket = dialog.PrintTicket; var caps = dialog.PrintQueue.GetPrintCapabilities(ticket);
+                        double w = ticket.PageMediaSize?.Width ?? caps.OrientedPageMediaWidth ?? 0, h = ticket.PageMediaSize?.Height ?? caps.OrientedPageMediaHeight ?? 0;
+                        var area = caps.PageImageableArea;
+                        if (Math.Abs(w - 816) > 5 || Math.Abs(h - 1056) > 5 || area == null || area.OriginWidth > 48 || area.OriginHeight > 48 || area.OriginWidth + area.ExtentWidth < 768 || area.OriginHeight + area.ExtentHeight < 1008 || ticket.PageOrientation is PageOrientation.Landscape or PageOrientation.ReverseLandscape or PageOrientation.ReversePortrait) throw new InvalidOperationException("Select portrait US Letter.");
+                        width = 816; height = 1056;
                     }
                     else if (width < 650 || width > 850 || height < 850 || height > 1100) throw new InvalidOperationException("Select portrait letter paper in printer properties.");
                     var document = ReceiptLayouts.Build(receipt, branding, copy, layout, new Size(width, height), out var note);

@@ -83,7 +83,6 @@ public partial class MainWindow : Window
 
     private readonly ObservableCollection<PaymentInstrumentDraft> _tenders = new();
     private readonly ObservableCollection<ReceiptAllocationDraft> _allocations = new();
-    private readonly DispatcherTimer _ribbonCloseTimer = new() { Interval = TimeSpan.FromMilliseconds(240) };
     private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromSeconds(6) };
     private readonly List<FrameworkElement> _liveBackFaces = [];
     private readonly List<(string Name, string Icon, string Detail, string Color)> _workspaces =
@@ -231,12 +230,14 @@ public partial class MainWindow : Window
         AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((s, e) => QueueDraftRefresh()));
         AddHandler(ComboBox.SelectionChangedEvent, new SelectionChangedEventHandler((s, e) => QueueDraftRefresh()));
         AddHandler(RadioButton.CheckedEvent, new RoutedEventHandler((s, e) => QueueDraftRefresh()));
-        _ribbonCloseTimer.Tick += (_, _) =>
+        // A temporary ribbon stays open until an outside click or Escape, not mouse leave.
+        PreviewMouseDown += (_, e) =>
         {
+            if (e.ClickCount == 1) _skipRibbonClick = false;
             if (!_ribbonPinned && !TabArea.IsMouseOver && !RibbonFlyout.IsMouseOver)
                 ShowRibbon(false);
-            _ribbonCloseTimer.Stop();
         };
+        Deactivated += (_, _) => { if (!_ribbonPinned) ShowRibbon(false); };
         _liveTimer.Tick += (_, _) => { RevealLiveTiles(); RefreshReceiptDate(); };
         _liveTimer.Start();
         RenderRibbon();
@@ -258,7 +259,7 @@ public partial class MainWindow : Window
         };
         _draftTimer.Tick += async (_, _) => await AutosaveDraftAsync();
         _healthTimer.Tick += async (_, _) => await Task.WhenAll(PollHealthAsync(), PollPostingHealthAsync());
-        Closed += (_, _) => { _healthTimer.Stop(); _draftTimer.Stop(); _liveTimer.Stop(); _ribbonCloseTimer.Stop(); _healthLifetime.Cancel(); _postingLease?.Dispose(); };
+        Closed += (_, _) => { _healthTimer.Stop(); _draftTimer.Stop(); _liveTimer.Stop(); _healthLifetime.Cancel(); _postingLease?.Dispose(); };
         Closing += OnDraftWindowClosing;
     }
 
@@ -335,7 +336,7 @@ public partial class MainWindow : Window
 
     private void ToggleRibbonPin()
     {
-        _ribbonCloseTimer.Stop();
+
         _ribbonPinned = !_ribbonPinned;
         double ribbonHeight = RibbonFlyout.Height;
         RibbonLayoutRow.Height = new GridLength(_ribbonPinned ? ribbonHeight : 0);
@@ -364,40 +365,30 @@ public partial class MainWindow : Window
             _ribbonHeightAdded = 0;
         }
         ShowRibbon(_ribbonPinned || TabArea.IsMouseOver || RibbonFlyout.IsMouseOver);
-        if (!_ribbonPinned) QueueRibbonClose();
     }
 
-    private void Tab_MouseEnter(object sender, MouseEventArgs e)
-    {
-        _ribbonCloseTimer.Stop();
-        if (sender is Button { Tag: string name }) _currentTab = name;
-        ShowRibbon(true);
-    }
+    private bool _skipRibbonClick;
     private void Tab_Click(object sender, RoutedEventArgs e)
     {
-        _ribbonCloseTimer.Stop();
-        if (sender is Button { Tag: string name }) _currentTab = name;
-        ShowRibbon(true);
+
+        if (sender is not Button { Tag: string name }) return;
+        if (_skipRibbonClick) { _skipRibbonClick = false; return; }
+        bool same = string.Equals(_currentTab, name, StringComparison.Ordinal);
+        _currentTab = name;
+        ShowRibbon(_ribbonPinned || !same || RibbonFlyout.Visibility != Visibility.Visible);
     }
     private void Tab_DoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (sender is Button { Tag: string name }) _currentTab = name;
         ToggleRibbonPin();
+        // Button may still raise Click on the second mouse release.
+        _skipRibbonClick = true;
         e.Handled = true;
     }
     private void Pin_Click(object sender, RoutedEventArgs e)
     {
         ToggleRibbonPin();
     }
-    private void TabArea_MouseLeave(object sender, MouseEventArgs e) => QueueRibbonClose();
-    private void RibbonFlyout_MouseLeave(object sender, MouseEventArgs e) => QueueRibbonClose();
-    private void QueueRibbonClose()
-    {
-        if (_ribbonPinned) return;
-        _ribbonCloseTimer.Stop();
-        _ribbonCloseTimer.Start();
-    }
-
     private void RenderRibbon()
     {
         RibbonTiles.Children.Clear();
@@ -1214,6 +1205,7 @@ public partial class MainWindow : Window
     private void Approvals_Click(object sender, RoutedEventArgs e) => Navigate("Approvals");
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        _skipRibbonClick = false;
         if (e.Key == Key.Escape)
         {
             if (FolderOverlay.Visibility == Visibility.Visible) FolderOverlay.Visibility = Visibility.Collapsed;

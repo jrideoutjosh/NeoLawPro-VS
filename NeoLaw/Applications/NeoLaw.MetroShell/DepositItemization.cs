@@ -98,7 +98,7 @@ internal static class DepositItemization
             .SequenceEqual(b.Returns.OrderBy(x => x.ReceiptNumber).ThenBy(x => x.LineNo));
     internal static FixedDocument Build(DepositDocument doc, ReceiptBranding branding, CorrectionDepositReview review, DateTimeOffset checkedAt, DocumentIssue? issue = null)
     {
-        doc.Validate(); ValidateReview(doc, review); const double pageWidth = 816, pageHeight = 1056, margin = 48, width = pageWidth - 2 * margin, footerHeight = 64;
+        doc.Validate(); ValidateReview(doc, review); const double pageWidth = 816, pageHeight = 1056, margin = IndividualTrustActivity.OtherMargin, leftMargin = IndividualTrustActivity.BindingMargin, width = pageWidth - leftMargin - margin, footerHeight = 64;
         double bottom = pageHeight - margin - footerHeight;
         var prototype = Header(doc, branding, width, checkedAt, issue); var headHeight = HeightOf(prototype, width);
         var summaryHeight = HeightOf(Summary(doc, width, review), width);
@@ -117,7 +117,7 @@ internal static class DepositItemization
         for (int i = 0; i < batches.Count; i++)
         {
             var page = new FixedPage { Width = pageWidth, Height = pageHeight, Background = Brushes.White };
-            void Place(UIElement element, double y) { FixedPage.SetLeft(element, margin); FixedPage.SetTop(element, y); page.Children.Add(element); }
+            void Place(UIElement element, double y) { FixedPage.SetLeft(element, leftMargin); FixedPage.SetTop(element, y); page.Children.Add(element); }
             var rows = Header(doc, branding, width, checkedAt, issue); foreach (var item in batches[i]) rows.Children.Add(ItemRow(item, width, review)); Place(rows, margin);
             if (i == batches.Count - 1) Place(Summary(doc, width, review), bottom - summaryHeight);
             else Place(Text("Continued on next page — deposit grand total on final page.", 11, true), bottom - 20);
@@ -142,6 +142,8 @@ internal static class DepositItemization
         evidence.Click += (_, _) => DepositEvidence.Show(window, doc);
         var recover = new Button { Content = "Recover issuance…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) }; buttons.Children.Add(print); buttons.Children.Add(recover); buttons.Children.Add(ticketProof); buttons.Children.Add(evidence); var refresh = new Button { Content = "Refresh return status", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) }; buttons.Children.Add(refresh); buttons.Children.Add(close); top.Children.Add(buttons);
 
+        var sheets = new Button { Content = "Individual Activity Sheets…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4), Visibility = IndividualTrustActivity.EligibleFund(doc.Fund) ? Visibility.Visible : Visibility.Collapsed };
+        buttons.Children.Insert(buttons.Children.IndexOf(close), sheets);
         var status = Text("Checking deposit return status…", 12); top.Children.Add(status); DockPanel.SetDock(top, Dock.Top); panel.Children.Add(top);
         var viewer = new DocumentViewer { Zoom = 75 }; panel.Children.Add(viewer); window.Content = panel;
         FinancialCorrections.BlockViewerPrinting(window);
@@ -153,6 +155,7 @@ internal static class DepositItemization
             recover.IsEnabled = !busy && issuance.CanPrint && issuance.HasPending;
             ticketProof.IsEnabled = !busy && review != null && review.Returns.Length == 0;
             refresh.IsEnabled = evidence.IsEnabled = close.IsEnabled = !busy;
+            sheets.IsEnabled = !busy && review != null && IndividualTrustActivity.EligibleFund(doc.Fund);
         }
         async System.Threading.Tasks.Task Check()
         {
@@ -182,6 +185,7 @@ internal static class DepositItemization
         refresh.Click += async (_, _) => await Run(Check); window.Loaded += async (_, _) => await Run(Check);
         window.Closing += (_, e) => { if (busy) e.Cancel = true; };
         ticketProof.Click += async (_, _) => await Run(async () => { await Check(); if (review!.Returns.Length == 0) { DepositTicketProof.Show(window, doc); await Check(); } });
+        sheets.Click += async (_, _) => await Run(async () => { await Check(); IndividualTrustActivity.Show(window, doc); await Check(); });
         recover.Click += async (_, _) => await Run(async () => { var result = await issuance.Recover(); await Check(); status.Text = result + " " + status.Text; });
         close.Click += (_, _) => window.Close(); Enable();
         print.Click += async (_, _) => await Run(async () =>

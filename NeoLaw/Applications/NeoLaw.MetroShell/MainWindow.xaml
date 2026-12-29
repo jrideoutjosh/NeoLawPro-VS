@@ -263,7 +263,7 @@
 
         <!-- The collapsed ribbon appears like a menu. Expanded ribbon overlays the workspace. -->
         <Border Grid.Row="1" Background="#101B2B" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,0,1">
-            <Grid x:Name="TabArea" MouseLeave="TabArea_MouseLeave">
+            <Grid x:Name="TabArea">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
@@ -275,15 +275,15 @@
                             Style="{StaticResource PlainButton}" Background="#1B3148"
                             BorderThickness="0" Padding="11,6" Margin="0,0,2,0"/>
                     <Button Content="Home" Tag="Home" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
-                            MouseEnter="Tab_MouseEnter" Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
+                            Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
                     <Button Content="Receipt" Tag="Receipt" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
-                            MouseEnter="Tab_MouseEnter" Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
+                            Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
                     <Button Content="Deposits" Tag="Deposits" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
-                            MouseEnter="Tab_MouseEnter" Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
+                            Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
                     <Button Content="Tools" Tag="Tools" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
-                            MouseEnter="Tab_MouseEnter" Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
+                            Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
                     <Button Content="View" Tag="View" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
-                            MouseEnter="Tab_MouseEnter" Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
+                            Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
                 </StackPanel>
                 <!-- A compact pin glyph replaces the prototype's instruction and PIN label. -->
                 <Button x:Name="PinButton" Grid.Column="1" Click="Pin_Click"
@@ -841,7 +841,7 @@
         <!-- Unpinned ribbon overlays the workspace; pinned ribbon occupies its own row. -->
         <Border x:Name="RibbonFlyout" Grid.Row="2" Grid.RowSpan="2" VerticalAlignment="Top" Height="145" Background="#142337"
                 BorderBrush="#2D4A60" BorderThickness="0,0,0,2" Panel.ZIndex="20" Visibility="Collapsed"
-                MouseLeave="RibbonFlyout_MouseLeave" AllowDrop="True" Drop="RibbonBlank_Drop">
+                AllowDrop="True" Drop="RibbonBlank_Drop">
             <Grid Margin="12,8">
                 <WrapPanel x:Name="RibbonTiles" HorizontalAlignment="Left" VerticalAlignment="Top"/>
             </Grid>
