@@ -375,11 +375,12 @@ public partial class MainWindow : Window
         if (_skipRibbonClick) { _skipRibbonClick = false; return; }
         bool same = string.Equals(_currentTab, name, StringComparison.Ordinal);
         _currentTab = name;
+        if (!same) RenderRibbon();
         ShowRibbon(_ribbonPinned || !same || RibbonFlyout.Visibility != Visibility.Visible);
     }
     private void Tab_DoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (sender is Button { Tag: string name }) _currentTab = name;
+        if (sender is Button { Tag: string name }) { _currentTab = name; RenderRibbon(); }
         ToggleRibbonPin();
         // Button may still raise Click on the second mouse release.
         _skipRibbonClick = true;
@@ -393,6 +394,19 @@ public partial class MainWindow : Window
     {
         RibbonTiles.Children.Clear();
         _liveBackFaces.Clear();
+        if (_currentTab == "Deposits")
+        {
+            foreach (var tile in new[] {
+                new TileInfo { Id = "prepare-deposit", Label = "Prepare deposit", Icon = "▣", Color = "#235C58", Size = "standard" },
+                new TileInfo { Id = "daily-binder", Label = "Print Binder", Icon = "▤", Color = "#185A75", Size = "standard" },
+                new TileInfo { Id = "binder-history", Label = "Binder History", Icon = "≡", Color = "#285373", Size = "standard" } })
+            {
+                var button = CreateTile(tile, false, true);
+                button.ToolTip = tile.Label;
+                RibbonTiles.Children.Add(button);
+            }
+            return;
+        }
         var i = 0;
         while (i < _commands.Count)
         {
@@ -567,6 +581,9 @@ public partial class MainWindow : Window
             case "clear": RequestClearReceipt(); break;
             case "find": Navigate("Receipts"); ClientInput.Focus(); break;
             case "deposits": Navigate("Deposits"); break;
+            case "prepare-deposit": OpenDepositBuilder_Click(this, new RoutedEventArgs()); break;
+            case "daily-binder": OpenIndependentBinder(false); break;
+            case "binder-history": OpenIndependentBinder(true); break;
             case "approvals": Navigate("Approvals"); break;
             case "tenders": Navigate("Receipts"); MethodInput.Focus(); break;
             case "print":
@@ -574,6 +591,12 @@ public partial class MainWindow : Window
             default: StatusText.Text = tile.Label + " · demonstration command"; break;
         }
         if (FolderOverlay.Visibility == Visibility.Visible) FolderOverlay.Visibility = Visibility.Collapsed;
+    }
+    private void OpenIndependentBinder(bool history)
+    {
+        if (_postingBusy || _pendingPosting is not null || _draftTransition || !RequireConnector("Binder")) return;
+        try { IndependentBinderWindow.Show(this, history); }
+        catch (Exception ex) { MessageBox.Show(this, "Binder unavailable: " + ex.Message, "TickX", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
     private void CloseFolder_Click(object sender, RoutedEventArgs e) => FolderOverlay.Visibility = Visibility.Collapsed;
 

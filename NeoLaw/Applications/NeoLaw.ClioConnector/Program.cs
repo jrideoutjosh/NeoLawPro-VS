@@ -790,6 +790,7 @@ app.MapNeoLawReceipts();
 app.MapNeoLawReceiptDocuments();
 app.MapNeoLawDeposits();
 app.MapNeoLawDocumentIssuance();
+app.MapNeoLawIndependentBinder();
 app.MapNeoLawDepositEvidence();
 app.MapNeoLawCorrections();
 app.MapNeoLawAuth();

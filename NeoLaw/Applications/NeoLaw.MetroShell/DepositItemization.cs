@@ -85,7 +85,7 @@ internal static class DepositItemization
         return Row(width, [item.ReceiptLabel, item.ClientName + (item.ThirdParty ? "\nPayer: " + item.Payer : ""), item.Attorneys,
             item.Method + (string.IsNullOrWhiteSpace(item.Reference) ? "" : "\n" + item.Reference), item.PostedByLabel, status, Money(item.Amount)]);
     }
-    private static void ValidateReview(DepositDocument doc, CorrectionDepositReview review)
+    internal static void ValidateReview(DepositDocument doc, CorrectionDepositReview review)
     {
         if (!review.TestOnly || review.GroupId != doc.GroupId || review.RequestKey != doc.RequestKey || review.Returns is null ||
             review.Returns.Select(x => (x.ReceiptNumber, x.LineNo)).Distinct().Count() != review.Returns.Length ||
@@ -96,7 +96,7 @@ internal static class DepositItemization
     private static bool SameReview(CorrectionDepositReview a, CorrectionDepositReview b) =>
         a.GroupId == b.GroupId && a.RequestKey == b.RequestKey && a.Returns.OrderBy(x => x.ReceiptNumber).ThenBy(x => x.LineNo)
             .SequenceEqual(b.Returns.OrderBy(x => x.ReceiptNumber).ThenBy(x => x.LineNo));
-    internal static FixedDocument Build(DepositDocument doc, ReceiptBranding branding, CorrectionDepositReview review, DateTimeOffset checkedAt, DocumentIssue? issue = null)
+    internal static FixedDocument Build(DepositDocument doc, ReceiptBranding branding, CorrectionDepositReview review, DateTimeOffset checkedAt, DocumentIssue? issue = null, int packetWorksheetPages = 0)
     {
         doc.Validate(); ValidateReview(doc, review); const double pageWidth = 816, pageHeight = 1056, margin = IndividualTrustActivity.OtherMargin, leftMargin = IndividualTrustActivity.BindingMargin, width = pageWidth - leftMargin - margin, footerHeight = 64;
         double bottom = pageHeight - margin - footerHeight;
@@ -121,9 +121,11 @@ internal static class DepositItemization
             var rows = Header(doc, branding, width, checkedAt, issue); foreach (var item in batches[i]) rows.Children.Add(ItemRow(item, width, review)); Place(rows, margin);
             if (i == batches.Count - 1) Place(Summary(doc, width, review), bottom - summaryHeight);
             else Place(Text("Continued on next page — deposit grand total on final page.", 11, true), bottom - 20);
+            string designation = packetWorksheetPages > 0 ? "BINDER PACKET" : "DEPOSIT ITEMIZATION";
+            string pageLabel = $"Page {i + 1} of {batches.Count + packetWorksheetPages}";
             var footer = Text(issue is null
-                ? $"PREVIEW — NOT ISSUED · {doc.GroupLabel} · Page {i + 1} of {batches.Count}"
-                : $"CONTROLLED DOCUMENT · {doc.GroupLabel} · REV-{issue.RevisionNo:000} · ISS-{issue.IssuanceNo:000}\nIssued by: {issue.StaffName} · {issue.IssuedAt.ToLocalTime():MM/dd/yyyy HH:mm:ss zzz}\nPage {i + 1} of {batches.Count}", 10, false, TextAlignment.Center);
+                ? $"PREVIEW — NOT ISSUED · {designation} · {doc.GroupLabel} · {pageLabel}"
+                : $"CONTROLLED {designation} · {doc.GroupLabel} · REV-{issue.RevisionNo:000} · ISS-{issue.IssuanceNo:000}\nIssued by: {issue.StaffName} · {issue.IssuedAt.ToLocalTime():MM/dd/yyyy HH:mm:ss zzz}\n{pageLabel}", 10, false, TextAlignment.Center);
             footer.Width = width;
             if (HeightOf(footer, width) > footerHeight - 4) throw new InvalidDataException("Issuance footer exceeds printable area.");
             Place(footer, bottom + 4);
@@ -131,7 +133,7 @@ internal static class DepositItemization
         }
         return fixedDoc;
     }
-    internal static void Show(Window owner, DepositDocument doc)
+    internal static void Show(Window owner, DepositDocument doc, bool startPacket = false, Action<string>? printResult = null)
     {
         doc.Validate(); var branding = ReceiptDocumentRenderer.ReadBranding();
         var window = new Window { Owner = owner, Title = $"{doc.GroupLabel} · Deposit itemization · TEST ONLY", Width = 850, Height = 790, MaxHeight = SystemParameters.WorkArea.Height, MaxWidth = SystemParameters.WorkArea.Width, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Brushes.White, Foreground = Brushes.Black };
@@ -144,14 +146,24 @@ internal static class DepositItemization
 
         var sheets = new Button { Content = "Individual Activity Sheets…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4), Visibility = IndividualTrustActivity.EligibleFund(doc.Fund) ? Visibility.Visible : Visibility.Collapsed };
         buttons.Children.Insert(buttons.Children.IndexOf(close), sheets);
+        var packet = new Button { Content = "Legacy binder packet…", Visibility = Visibility.Collapsed, Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
+        buttons.Children.Insert(buttons.Children.IndexOf(close), packet);
         var status = Text("Checking deposit return status…", 12); top.Children.Add(status); DockPanel.SetDock(top, Dock.Top); panel.Children.Add(top);
         var viewer = new DocumentViewer { Zoom = 75 }; panel.Children.Add(viewer); window.Content = panel;
         FinancialCorrections.BlockViewerPrinting(window);
         using var issuance = new ControlledDepositIssuance();
-        CorrectionDepositReview? review = null; DocumentPreview? preview = null; bool busy = false;
+        CorrectionDepositReview? review = null; DocumentPreview? preview = null; bool busy = false, packetMode = false;
+        if (packetMode) window.Title = $"{doc.GroupLabel} · Binder packet · TEST ONLY";
+        string CurrentType() => packetMode ? ControlledDepositIssuance.BinderType : ControlledDepositIssuance.ItemizationType;
+        FixedDocument Render(DocumentSnapshot snapshot, DateTimeOffset at, DocumentIssue? issue = null) => packetMode
+            ? BinderPacket.Build(snapshot, branding, at, issue)
+            : Build(snapshot.Document, branding, snapshot.CorrectionReview, at, issue);
         void Enable()
         {
-            print.IsEnabled = !busy && issuance.CanPrint && !issuance.HasPending && preview != null && viewer.Document != null;
+            print.IsEnabled = !busy && issuance.CanPrintType(CurrentType()) && !issuance.HasPending && !issuance.HasIndependentPending && preview != null && viewer.Document != null;
+            print.Content = packetMode ? "Issue & print binder packet…" : "Issue & print…";
+            packet.Content = packetMode ? "Deposit itemization…" : "Binder packet…";
+            packet.IsEnabled = !busy && (packetMode || (issuance.CanPrintType(ControlledDepositIssuance.BinderType) && IndividualTrustActivity.EligibleFund(doc.Fund)));
             recover.IsEnabled = !busy && issuance.CanPrint && issuance.HasPending;
             ticketProof.IsEnabled = !busy && review != null && review.Returns.Length == 0;
             refresh.IsEnabled = evidence.IsEnabled = close.IsEnabled = !busy;
@@ -160,20 +172,22 @@ internal static class DepositItemization
         async System.Threading.Tasks.Task Check()
         {
             review = null; preview = null; viewer.Document = null;
-            if (issuance.CanPrint)
+            if (issuance.CanPrintType(CurrentType()))
             {
-                var current = await issuance.Preview(doc.GroupId);
-                if (current.Snapshot.Document.RequestKey != doc.RequestKey) throw new InvalidDataException("Deposit identity changed.");
-                viewer.Document = Build(current.Snapshot.Document, branding, current.Snapshot.CorrectionReview, current.ObservedAt);
-                review = current.Snapshot.CorrectionReview; preview = current;
+                var current = await issuance.Preview(doc.GroupId, CurrentType());
+                var deposit = current.Snapshot.DepositSnapshot;
+                if (deposit.Document.RequestKey != doc.RequestKey || deposit.Document.Fund != doc.Fund) throw new InvalidDataException("Deposit identity changed.");
+                viewer.Document = Render(current.Snapshot, current.ObservedAt);
+                review = deposit.CorrectionReview; preview = current;
             }
             else
             {
+                if (packetMode) throw new InvalidOperationException("Binder packet authorization required.");
                 review = await FinancialCorrections.LoadDeposit(doc);
                 viewer.Document = Build(doc, branding, review, DateTimeOffset.Now);
             }
-            status.Text = (review.Returns.Length == 0 ? "Current itemization · bank reconciliation pending." : "Subsequent returns shown · bank review required. Bank ticket blocked.")
-                + (issuance.HasPending ? " Unresolved issuance: use Recover issuance before printing." : !issuance.CanPrint ? " Read-only: printing not authorized." : " Preview — not issued.");
+            status.Text = (packetMode ? $"Binder packet · {preview!.Snapshot.Receipts!.Length} receipt worksheets · retain previously completed sheets. " : "") + (review.Returns.Length == 0 ? "Current itemization · bank reconciliation pending." : "Subsequent returns shown · bank review required. Bank ticket blocked.")
+                + (issuance.HasPending ? " Unresolved issuance: use Recover issuance before printing." : issuance.HasIndependentPending ? " Recover independent binder issuance from the Deposits ribbon." : !issuance.CanPrint ? " Read-only: printing not authorized." : " Preview — not issued.");
         }
         async System.Threading.Tasks.Task Run(Func<System.Threading.Tasks.Task> action)
         {
@@ -183,6 +197,7 @@ internal static class DepositItemization
             finally { busy = false; Enable(); }
         }
         refresh.Click += async (_, _) => await Run(Check); window.Loaded += async (_, _) => await Run(Check);
+        packet.Click += async (_, _) => await Run(async () => { packetMode = !packetMode; window.Title = $"{doc.GroupLabel} · {(packetMode ? "Binder packet" : "Deposit itemization")} · TEST ONLY"; await Check(); });
         window.Closing += (_, e) => { if (busy) e.Cancel = true; };
         ticketProof.Click += async (_, _) => await Run(async () => { await Check(); if (review!.Returns.Length == 0) { DepositTicketProof.Show(window, doc); await Check(); } });
         sheets.Click += async (_, _) => await Run(async () => { await Check(); IndividualTrustActivity.Show(window, doc); await Check(); });
@@ -198,10 +213,11 @@ internal static class DepositItemization
             if (preview!.SnapshotHash != previous.SnapshotHash) { status.Text = "Document changed. Review the refreshed preview and print again."; return; }
             var result = await issuance.Print(preview, printer, issue =>
             {
-                var issued = Build(issue.Snapshot.Document, branding, issue.Snapshot.CorrectionReview, issue.IssuedAt, issue);
+                var issued = Render(issue.Snapshot, issue.IssuedAt, issue);
                 if (ControlledDepositIssuance.ValidatePrinter(dialog) != printer) throw new InvalidOperationException("Printer changed.");
-                return () => dialog.PrintDocument(issued.DocumentPaginator, $"NeoLaw TEST {doc.GroupLabel} REV-{issue.RevisionNo:000} ISS-{issue.IssuanceNo:000}");
+                return () => dialog.PrintDocument(issued.DocumentPaginator, $"NeoLaw TEST {doc.GroupLabel} {issue.DocumentType} REV-{issue.RevisionNo:000} ISS-{issue.IssuanceNo:000}");
             });
+            printResult?.Invoke(result);
             await Check(); status.Text = result + " " + status.Text;
         });
         NeoLaw.SharedUI.NeoLawWindowTheme.Attach(window); window.ShowDialog();

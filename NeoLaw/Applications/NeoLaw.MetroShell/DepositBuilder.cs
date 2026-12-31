@@ -88,6 +88,9 @@ internal sealed class DepositBuilderWindow : Window
     private readonly string _owner;
     private FileStream? _lease;
     private DepositRequest? _pending;
+    private GuidedCash? _guidedCash;
+    private bool _guidedCommit = true;
+    private readonly Button _legacyPrepare = Btn("Classic prepare…"), _resume = Btn("Resume / finish…");
     private bool _busy, _loaded, _recoveryFault;
     private readonly ComboBox _fund = new() { Width = 125, ItemsSource = new[] { "Trust", "Operating" }, SelectedIndex = 0 };
     private readonly DatePicker _date = new();
@@ -95,7 +98,7 @@ internal sealed class DepositBuilderWindow : Window
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 6) };
     private readonly TextBlock _totals = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly DataGrid _available = MakeGrid(DataGridSelectionMode.Extended), _history = MakeGrid(DataGridSelectionMode.Single);
-    private readonly Button _refresh = Btn("Refresh"), _next = Btn("Next 200"), _all = Btn("Select page"), _clear = Btn("Clear selection"), _finalize = Btn("Prepare & Preview"), _recover = Btn("Recover / retry"), _historyRefresh = Btn("History refresh"), _older = Btn("Older 100"), _preview = Btn("Preview / reprint");
+    private readonly Button _refresh = Btn("Refresh"), _next = Btn("Next 200"), _all = Btn("Select page"), _clear = Btn("Clear selection"), _finalize = Btn("Next: Verify…"), _recover = Btn("Recover / retry"), _historyRefresh = Btn("History refresh"), _older = Btn("Older 100"), _preview = Btn("Preview / reprint");
     private DepositInstrument[] _rows = [];
     private DepositHistory[] _historyRows = [];
     private static Button Btn(string text) => new() { Content = text, Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 6, 4) };
@@ -143,7 +146,7 @@ internal sealed class DepositBuilderWindow : Window
         var fields = new WrapPanel();
         void Field(string label, FrameworkElement element) { fields.Children.Add(new TextBlock { Text = label, Foreground = Brushes.Black, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 4) }); element.Margin = new Thickness(0, 0, 12, 4); fields.Children.Add(element); }
         Field("Fund", _fund); Field("Deposit date", _date); Field("Optional reference", _reference); controls.Children.Add(fields);
-        var buttons = new WrapPanel(); foreach (var b in new[] { _refresh, _next, _all, _clear, _finalize, _recover }) buttons.Children.Add(b); controls.Children.Add(buttons);
+        var buttons = new WrapPanel(); foreach (var b in new[] { _refresh, _next, _all, _clear, _finalize, _legacyPrepare, _recover }) buttons.Children.Add(b); controls.Children.Add(buttons);
         controls.Children.Add(new TextBlock { Text = "Select rows with Ctrl/Shift, or select this page. Changing pages clears the selection. Maximum 200 instruments per group.", Foreground = Brushes.Black, TextWrapping = TextWrapping.Wrap });
         _totals.Foreground = Brushes.DarkGreen; controls.Children.Add(_totals); DockPanel.SetDock(controls, Dock.Top); builder.Children.Add(controls);
         Col(_available, "Receipt / line", "ReceiptLabel", 90, minWidth: 85);
@@ -157,7 +160,7 @@ internal sealed class DepositBuilderWindow : Window
         Col(_available, "Amount", "Amount", 110, "C2", minWidth: 100);
         builder.Children.Add(_available);
         tabs.Items.Add(new TabItem { Header = "Prepare deposit", Content = builder });
-        var history = new DockPanel { Margin = new Thickness(8) }; var historyButtons = new WrapPanel(); foreach (var b in new[] { _historyRefresh, _older, _preview }) historyButtons.Children.Add(b); DockPanel.SetDock(historyButtons, Dock.Top); history.Children.Add(historyButtons);
+        var history = new DockPanel { Margin = new Thickness(8) }; var historyButtons = new WrapPanel(); foreach (var b in new[] { _historyRefresh, _older, _preview, _resume }) historyButtons.Children.Add(b); DockPanel.SetDock(historyButtons, Dock.Top); history.Children.Add(historyButtons);
         Col(_history, "Group", "GroupLabel", 100, minWidth: 90);
         Col(_history, "Date", "DateLabel", 90, minWidth: 82);
         Col(_history, "Fund", "Fund", 85, minWidth: 75);
@@ -172,9 +175,17 @@ internal sealed class DepositBuilderWindow : Window
         _fund.SelectionChanged += async (_, _) => { if (_loaded && !_busy && _pending == null && !_recoveryFault) await Run(() => LoadPending(false)); };
         _refresh.Click += async (_, _) => await Run(() => LoadPending(false)); _next.Click += async (_, _) => await Run(() => LoadPending(true));
         _all.Click += (_, _) => _available.SelectAll(); _clear.Click += (_, _) => _available.UnselectAll();
-        _finalize.Click += async (_, _) => await Run(Prepare); _recover.Click += async (_, _) => await Run(Resolve);
+        _finalize.Click += async (_, _) => await Run(() => Prepare(true)); _legacyPrepare.Click += async (_, _) => await Run(() => Prepare(false)); _recover.Click += async (_, _) => await Run(Resolve);
         _historyRefresh.Click += async (_, _) => await Run(() => LoadHistory(false)); _older.Click += async (_, _) => await Run(() => LoadHistory(true));
         _preview.Click += async (_, _) => await Run(async () => { if (_history.SelectedItem is DepositHistory h) { var doc = await GetDocument($"/pos/deposits/{h.GroupId}"); if (doc == null || doc.GroupId != h.GroupId) throw new InvalidDataException(); DepositItemization.Show(this, doc); } });
+        _resume.Click += async (_, _) => await Run(async () =>
+        {
+            if (_history.SelectedItem is not DepositHistory h) return;
+            var doc = await GetDocument($"/pos/deposits/{h.GroupId}");
+            if (doc == null || doc.GroupId != h.GroupId) throw new InvalidDataException("Prepared deposit unavailable.");
+            GuidedDepositWizard.Complete(this, doc);
+            await LoadHistory(false);
+        });
         Loaded += async (_, _) => { if (_loaded) return; _loaded = true; await Run(Initialize); };
         Closing += (_, e) => { if (_busy) e.Cancel = true; }; Closed += (_, _) => _lease?.Dispose(); Update();
     }
@@ -188,6 +199,8 @@ internal sealed class DepositBuilderWindow : Window
         _fund.IsEnabled = _date.IsEnabled = _reference.IsEnabled = _available.IsEnabled = _refresh.IsEnabled = edit;
         _next.IsEnabled = edit && _rows.Length == 200; _all.IsEnabled = _clear.IsEnabled = edit && _rows.Length > 0;
         _finalize.IsEnabled = edit && picked.Length is >= 1 and <= 200 && _date.SelectedDate is DateTime d && picked.All(x => x.Fund == Fund && x.ReceiptDate <= DateOnly.FromDateTime(d));
+        _legacyPrepare.IsEnabled = _finalize.IsEnabled;
+        _resume.IsEnabled = !_busy && _lease != null && _history.SelectedItem is DepositHistory;
         _recover.IsEnabled = !_busy && !_recoveryFault && _pending != null && _lease != null;
         _historyRefresh.IsEnabled = !_busy && _lease != null; _older.IsEnabled = _historyRefresh.IsEnabled && _historyRows.Length == 100; _preview.IsEnabled = _historyRefresh.IsEnabled && _history.SelectedItem is DepositHistory;
     }
@@ -236,12 +249,18 @@ internal sealed class DepositBuilderWindow : Window
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode(); var doc = await response.Content.ReadFromJsonAsync<DepositDocument>() ?? throw new InvalidDataException(); doc.Validate(); return doc;
     }
-    private async Task Prepare()
+    private async Task Prepare(bool guided)
     {
         if (_pending != null || _recoveryFault || _lease == null || _date.SelectedDate is not DateTime date) return;
         var picked = Selected; var day = DateOnly.FromDateTime(date);
         if (picked.Length is < 1 or > 200 || picked.Any(x => x.Fund != Fund || x.ReceiptDate > day)) return;
-        if (MessageBox.Show(this, $"Prepare {Fund} deposit of {picked.Sum(x => x.Amount):C2} from {picked.Length} instruments?\nTEST ONLY. This does not confirm bank receipt.", "Confirm deposit preparation", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        _guidedCash = null; _guidedCommit = guided;
+        if (guided)
+        {
+            _guidedCash = GuidedDepositWizard.VerifyAndReview(this, Fund, day, _reference.Text.Trim(), picked);
+            if (_guidedCash == null) { _guidedCommit = false; return; }
+        }
+        else if (MessageBox.Show(this, $"Prepare {Fund} deposit of {picked.Sum(x => x.Amount):C2} from {picked.Length} instruments?\nTEST ONLY. This does not confirm bank receipt.", "Confirm deposit preparation", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         var request = new DepositRequest(Guid.NewGuid(), Fund, day, _reference.Text.Trim(), _owner, picked.Select(x => new DepositKey(x.ReceiptId, x.LineNo)).OrderBy(x => x.ReceiptId).ThenBy(x => x.LineNo).ToArray());
         string temp = Path.Combine(Root, Guid.NewGuid().ToString("N") + ".tmp");
         try { using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { JsonSerializer.Serialize(file, request, Json); file.Flush(true); } File.Move(temp, PendingFile); _pending = request; }
@@ -258,7 +277,7 @@ internal sealed class DepositBuilderWindow : Window
             if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity)
             {
                 doc = await GetDocument(path);
-                if (doc == null) { File.Delete(PendingFile); _pending = null; await LoadPending(false); await LoadHistory(false); _status.Text = "Deposit rejected by server; no group confirmed. Refresh and review the selection."; return; }
+                if (doc == null) { File.Delete(PendingFile); _pending = null; _guidedCash = null; _guidedCommit = false; await LoadPending(false); await LoadHistory(false); _status.Text = "Deposit rejected by server; no group confirmed. Refresh and review the selection."; return; }
             }
             else
             {
@@ -269,7 +288,9 @@ internal sealed class DepositBuilderWindow : Window
         }
         doc.Match(request); File.Delete(PendingFile); _pending = null; _available.UnselectAll(); _rows = []; _available.ItemsSource = _rows; _reference.Clear();
         _status.Text = $"{doc.GroupLabel} prepared · {doc.Total:C2}. Bank reconciliation pending.";
-        try { DepositItemization.Show(this, doc); }
+        var counted = _guidedCash; bool guided = _guidedCommit;
+        _guidedCash = null; _guidedCommit = true;
+        try { if (guided) GuidedDepositWizard.Complete(this, doc, counted); else DepositItemization.Show(this, doc); }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Deposit preview: " + ex.GetType().Name); MessageBox.Show(this, $"{doc.GroupLabel} is prepared. Reopen it from history to print; do not prepare it again.", "Itemization unavailable", MessageBoxButton.OK, MessageBoxImage.Warning); }
         try { await LoadPending(false); await LoadHistory(false); }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Deposit refresh: " + ex.GetType().Name); _status.Text = $"{doc.GroupLabel} confirmed · {doc.Total:C2}. Refresh unavailable; use history when connected. Do not prepare again."; return; }

@@ -29,6 +29,9 @@ public static partial class AuthEndpoints
                 ("GET", "/pos/receipt-documents" or "/pos/receipt-documents/{number:long}" or "/pos/corrections/receipt/{number:long}") => ["receipt.read"],
                 ("GET", "/pos/deposits/pending") or ("POST", "/pos/deposits/finalize") => ["deposit.prepare"],
                 ("GET", "/pos/deposits" or "/pos/deposits/{id:long}" or "/pos/deposits/by-key/{key:guid}" or "/pos/corrections/deposit/{id:long}") => ["deposit.read"],
+                ("GET", "/pos/binder/queue" or "/pos/binder/preview" or "/pos/binder/history" or "/pos/binder/issuances/by-key/{key:guid}") or
+                ("POST", "/pos/binder/issue" or "/pos/binder/issuances/by-key/{key:guid}/outcome") => ["receipt.read", "deposit.read", "deposit.print"],
+                ("GET", "/pos/deposits/{id:long}/binder-packet/preview") or ("POST", "/pos/deposits/{id:long}/binder-packet/issue") => ["receipt.read", "deposit.read", "deposit.print"],
                 ("GET", "/pos/deposits/{id:long}/itemization/preview" or "/pos/document-issuances/by-key/{key:guid}") => ["deposit.read", "deposit.print"],
                 ("POST", "/pos/deposits/{id:long}/itemization/issue" or "/pos/document-issuances/by-key/{key:guid}/outcome") => ["deposit.read", "deposit.print"],
                 ("GET", "/pos/deposits/{id:long}/evidence" or "/pos/deposits/{id:long}/acknowledgments/{documentid:long}") => ["deposit.evidence.read"],
@@ -41,7 +44,7 @@ public static partial class AuthEndpoints
             };
             if (required is null) { h.Response.StatusCode = 403; return; }
             // Polls and autosave must not extend idle lifetime. Other protected requests count as activity.
-            bool passive = route is "/health/posting" or "/pos/drafts" or "/pos/corrections/health";
+            bool passive = route is "/health/posting" or "/pos/drafts" or "/pos/corrections/health" or "/pos/binder/queue";
             try
             {
                 await using var db = new NpgsqlConnection(cs); await db.OpenAsync(h.RequestAborted);

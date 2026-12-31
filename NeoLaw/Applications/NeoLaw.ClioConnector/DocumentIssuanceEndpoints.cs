@@ -97,6 +97,29 @@ public static class DocumentIssuanceEndpoints
                 p.AddWithValue("hash", request.ExpectedHash!); p.AddWithValue("printer", request.PrinterName!);
             }, logs, ct);
         });
+        app.MapGet("/pos/deposits/{id:long}/binder-packet/preview", async (long id, HttpContext http, IConfiguration cfg, ILoggerFactory logs, CancellationToken ct) =>
+        {
+            if (!Allowed(http, cfg, development, out var cs)) return Results.StatusCode(403);
+            var digest = AuthEndpoints.ReceiptSessionDigest(http);
+            if (digest is null) return Results.Unauthorized();
+            if (id <= 0) return Results.BadRequest();
+            return await ExecuteAsync(cs, digest, "SELECT neolaw.pos_preview_binder_packet_v1(@digest,@id)::text",
+                p => p.AddWithValue("id", id), logs, ct);
+        });
+        app.MapPost("/pos/deposits/{id:long}/binder-packet/issue", async (long id, IssueRequest request, HttpContext http, IConfiguration cfg, ILoggerFactory logs, CancellationToken ct) =>
+        {
+            if (!Allowed(http, cfg, development, out var cs)) return Results.StatusCode(403);
+            var digest = AuthEndpoints.ReceiptSessionDigest(http);
+            if (digest is null) return Results.Unauthorized();
+            if (id <= 0 || request.RequestKey == Guid.Empty || !ValidHash(request.ExpectedHash) ||
+                string.IsNullOrWhiteSpace(request.PrinterName) || request.PrinterName.Length > 512 ||
+                request.PrinterName.IndexOf('\0') >= 0) return Results.BadRequest("Invalid issuance request.");
+            return await ExecuteAsync(cs, digest, "SELECT neolaw.pos_issue_binder_packet_v1(@digest,@key,@id,@hash,@printer)::text", p =>
+            {
+                p.AddWithValue("key", request.RequestKey); p.AddWithValue("id", id);
+                p.AddWithValue("hash", request.ExpectedHash!); p.AddWithValue("printer", request.PrinterName!);
+            }, logs, ct);
+        });
         app.MapGet("/pos/document-issuances/by-key/{key:guid}", async (Guid key, HttpContext http, IConfiguration cfg, ILoggerFactory logs, CancellationToken ct) =>
         {
             if (!Allowed(http, cfg, development, out var cs)) return Results.StatusCode(403);

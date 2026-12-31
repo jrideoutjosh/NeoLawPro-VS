@@ -27,25 +27,25 @@ internal static class IndividualTrustActivity
     internal static string Heading(PostedReceiptDocument r) => ReceiptLayouts.IsTrust(r)
         ? "Individual Trust Activity Sheet" : "Individual Operating Activity Sheet";
     internal const double BindingMargin = 96, OtherMargin = 48;
-    private static void ValidateGroup(PostedReceiptDocument r, DepositDocument g)
+    internal static void ValidateGroup(PostedReceiptDocument r, DepositDocument g, bool requireEligibility = true)
     {
         g.Validate();
         var items = g.Items.Where(i => i.ReceiptNumber == r.ReceiptNumber).ToArray();
-        if (!Eligible(r) || r.Allocations[0].Destination != g.Fund || items.Length == 0 || items.Any(i => i.ReceiptId != r.Correction!.ReceiptId || !r.Instruments.Any(x => x.LineNo == i.LineNo && x.Method == i.Method && x.Amount == i.Amount)))
+        if ((requireEligibility && !Eligible(r)) || r.Allocations.Length == 0 || r.Allocations.Any(a => a.Destination != g.Fund) || items.Length == 0 || items.Any(i => i.ReceiptId != r.Correction!.ReceiptId || !r.Instruments.Any(x => x.LineNo == i.LineNo && x.Method == i.Method && x.Amount == i.Amount)))
             throw new InvalidDataException("Receipt and prepared deposit membership mismatch.");
     }
-    internal static FlowDocument Build(PostedReceiptDocument r, ReceiptBranding b, Size size, bool reprint, DepositDocument? group = null)
+    internal static FlowDocument Build(PostedReceiptDocument r, ReceiptBranding b, Size size, bool reprint, DepositDocument? group = null, bool controlledPacket = false, string? independentDepositDescription = null)
     {
         // Choose the maximum number of usable handwriting rows on a normal single sheet.
         // If even four rows need more pages, keep all details and paginate instead of clipping.
         for (int n = 18; n >= 4; n--)
         {
-            var doc = BuildCore(r, b, size, reprint, group, n);
+            var doc = BuildCore(r, b, size, reprint, group, n, controlledPacket, independentDepositDescription);
             var paginator = ((IDocumentPaginatorSource)doc).DocumentPaginator;
             paginator.PageSize = size; paginator.ComputePageCount();
             if (paginator.PageCount == 1) return doc;
         }
-        return BuildCore(r, b, size, reprint, group, 12);
+        return BuildCore(r, b, size, reprint, group, 12, controlledPacket, independentDepositDescription);
     }
     private static async Task<PostedReceiptDocument> Load(long number, DepositDocument group)
     {
@@ -117,13 +117,13 @@ internal static class IndividualTrustActivity
         }
         return combined;
     }
-    private static FlowDocument BuildCore(PostedReceiptDocument r, ReceiptBranding b, Size size, bool reprint, DepositDocument? group, int blankRows)
+    private static FlowDocument BuildCore(PostedReceiptDocument r, ReceiptBranding b, Size size, bool reprint, DepositDocument? group, int blankRows, bool controlledPacket, string? independentDepositDescription)
     {
         ReceiptDocumentRenderer.Validate(r);
         if (!Eligible(r)) throw new InvalidDataException("Receipt destination is not eligible for activity sheets.");
         if (group is not null) ValidateGroup(r, group);
         if (size.Width < 650 || size.Height < 850) throw new InvalidOperationException("Activity sheets require letter paper in portrait orientation.");
-        var doc = new FlowDocument { FontFamily = new FontFamily("Segoe UI"), FontSize = 11, Foreground = Brushes.Black, Background = Brushes.White, PageWidth = size.Width, PageHeight = size.Height, PagePadding = new Thickness(BindingMargin, OtherMargin, OtherMargin, OtherMargin), ColumnWidth = size.Width - BindingMargin - OtherMargin };
+        var doc = new FlowDocument { FontFamily = new FontFamily("Segoe UI"), FontSize = 11, Foreground = Brushes.Black, Background = Brushes.White, PageWidth = size.Width, PageHeight = size.Height, PagePadding = new Thickness(BindingMargin, OtherMargin, OtherMargin, controlledPacket ? OtherMargin + BinderPacket.FooterReserve : OtherMargin), ColumnWidth = size.Width - BindingMargin - OtherMargin };
         void Line(string text, double sz = 11, bool bold = false, double indent = 0, double after = 2, TextAlignment align = TextAlignment.Left)
         {
             var paragraph = new Paragraph
@@ -142,7 +142,7 @@ internal static class IndividualTrustActivity
         }
         void SectionHeading(string text) => Line(text, 10, true, after: 2);
         void Gap() => doc.Blocks.Add(new Paragraph(new Run(" ")) { FontSize = 4, LineHeight = 5, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Margin = new Thickness(0) });
-        Line("TEST COPY — INTERNAL WORKSHEET ONLY", 10, true, align: TextAlignment.Center);
+        Line(controlledPacket ? "TEST COPY — BINDER PACKET WORKSHEET" : "TEST COPY — INTERNAL WORKSHEET ONLY", 10, true, align: TextAlignment.Center);
         var header = new Grid { Width = size.Width - BindingMargin - OtherMargin };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(55) });
         header.ColumnDefinitions.Add(new ColumnDefinition());
@@ -154,9 +154,9 @@ internal static class IndividualTrustActivity
         Line("Client credited: " + r.ClientName, 14, true);
         Line($"Receipt {r.ReceiptNumber:000000}  |  Received {r.ReceiptDate:MM/dd/yyyy}", 11, true);
         Line("Posted by: " + r.Actor + " | Status as of: " + r.AsOf, 10);
-        if (r.Corrected) Line(r.Title + " — current receipt activity; not a current client ledger", 12, true);
-        Line(group is null ? "Bank deposit date: ________________   Deposit group(s): __________________" :
-            $"Selected prepared group: {group.GroupLabel} · Intended date: {group.DepositDate:MM/dd/yyyy} · Actual bank date: __________");
+        if (r.Corrected) Line(r.Title + " — receipt activity at snapshot; not a current client ledger", 12, true);
+        Line(independentDepositDescription ?? (group is null ? "Bank deposit date: ________________   Deposit group(s): __________________" :
+            $"Selected prepared group: {group.GroupLabel} · Intended date: {group.DepositDate:MM/dd/yyyy} · Actual bank date: __________"));
         if (group is not null) Line("Group membership: instrument line(s) " + string.Join(", ", group.Items.Where(i => i.ReceiptNumber == r.ReceiptNumber).Select(i => i.LineNo)) + ". Worksheet covers the entire receipt, not just this group.", 10);
         Line("Retain any previously completed worksheet. Do not copy or count its activity twice.", 10, true);
         Gap();

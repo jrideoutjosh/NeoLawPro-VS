@@ -11,17 +11,29 @@ using System.Windows.Controls;
 
 namespace NeoLaw.MetroShell;
 
-internal sealed record DocumentSnapshot(int SchemaVersion, string DocumentType, DepositDocument Document, CorrectionDepositReview CorrectionReview);
+internal sealed record DocumentSnapshot(int SchemaVersion, string DocumentType, DepositDocument Document, CorrectionDepositReview CorrectionReview,
+    DocumentSnapshot? Itemization = null, PostedReceiptDocument[]? Receipts = null, string? ActivitySheetPolicy = null)
+{
+    internal DocumentSnapshot DepositSnapshot => DocumentType == ControlledDepositIssuance.BinderType
+        ? Itemization ?? throw new InvalidDataException("Packet itemization missing.") : this;
+}
 internal sealed record DocumentPreview(DocumentSnapshot Snapshot, string SnapshotHash, DateTimeOffset ObservedAt, bool TestOnly);
 internal sealed record DocumentIssue(long IssuanceId, Guid RequestKey, long GroupId, string DocumentType, long RevisionNo, long IssuanceNo,
     DocumentSnapshot Snapshot, string SnapshotHash, string PrinterName, long StaffId, string StaffName, long SessionId, DateTimeOffset IssuedAt,
     string Outcome, string? OutcomeDetail, bool Replayed, bool TestOnly);
 internal sealed record PendingDocumentIssue(long StaffId, Guid RequestKey, long GroupId, string ExpectedHash, string PrinterName,
-    string Stage, string? Outcome = null, string? Detail = null);
+    string Stage, string? Outcome = null, string? Detail = null, string? DocumentType = null);
 
 // Local marker is a recovery aid, not the authoritative audit record. Never auto-spool on recovery.
 internal sealed class ControlledDepositIssuance : IDisposable
 {
+    internal const string ItemizationType = "deposit_itemization", BinderType = "binder_packet";
+    private static string Route(string type) => type switch
+    {
+        ItemizationType => "itemization",
+        BinderType => "binder-packet",
+        _ => throw new InvalidDataException("Unsupported controlled document type.")
+    };
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly HttpClient Http = new(TickXLogin.CreateProtectedHandler()) { BaseAddress = new Uri("http://127.0.0.1:8765"), Timeout = TimeSpan.FromSeconds(45) };
     private static string BaseRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NeoLaw", "MetroShell");
@@ -40,19 +52,28 @@ internal sealed class ControlledDepositIssuance : IDisposable
     public void Dispose() => lease.Dispose();
     internal bool CanPrint => TickXLogin.Current is { } a && a.StaffId == staffId && a.Permissions.Contains("deposit.read") && a.Permissions.Contains("deposit.print");
     internal bool HasPending => File.Exists(path);
-    private void RequireActor() { if (!CanPrint) throw new InvalidOperationException("Authenticate as the original operator with deposit printing permission."); }
+    internal bool HasIndependentPending => File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "daily-binder-pending.json"));
+    internal bool CanPrintType(string type) => CanPrint && (type == ItemizationType ||
+        (type == BinderType && TickXLogin.Current is { } a && a.Permissions.Contains("receipt.read")));
+    private void RequireActor(string type) { if (!CanPrintType(type)) throw new InvalidOperationException("Authenticate as the original operator with the required document permissions."); }
     private static bool HashValid(string? s) => s is { Length: 64 } && s.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
-    private static void ValidateSnapshot(DocumentSnapshot s, long group)
+    private static void ValidateSnapshot(DocumentSnapshot s, long group, string type, DateTimeOffset observedAt)
     {
-        if (s is null || s.SchemaVersion != 1 || s.DocumentType != "deposit_itemization" || s.Document is null || s.CorrectionReview is null || s.Document.GroupId != group || s.CorrectionReview.GroupId != group || s.CorrectionReview.RequestKey != s.Document.RequestKey)
+        if (s is null || s.SchemaVersion != 1 || s.DocumentType != type || observedAt == default)
             throw new InvalidDataException("Invalid server document snapshot.");
-        s.Document.Validate();
+        var d = s.DepositSnapshot;
+        if (d.SchemaVersion != 1 || d.DocumentType != ItemizationType || d.Document is null || d.CorrectionReview is null ||
+            d.Document.GroupId != group || d.CorrectionReview.GroupId != group || d.CorrectionReview.RequestKey != d.Document.RequestKey)
+            throw new InvalidDataException("Invalid server itemization snapshot.");
+        d.Document.Validate(); DepositItemization.ValidateReview(d.Document, d.CorrectionReview);
+        if (type == BinderType) BinderPacket.ValidateReceipts(s, observedAt);
+        else if (type != ItemizationType) throw new InvalidDataException("Unsupported document type.");
     }
-    internal async Task<DocumentPreview> Preview(long group)
+    internal async Task<DocumentPreview> Preview(long group, string type = ItemizationType)
     {
-        RequireActor(); var p = await Http.GetFromJsonAsync<DocumentPreview>($"/pos/deposits/{group}/itemization/preview", Json);
+        RequireActor(type); var p = await Http.GetFromJsonAsync<DocumentPreview>($"/pos/deposits/{group}/{Route(type)}/preview", Json);
         if (p is null || !p.TestOnly || !HashValid(p.SnapshotHash) || p.ObservedAt == default) throw new InvalidDataException("Invalid preview response.");
-        ValidateSnapshot(p.Snapshot, group); return p;
+        ValidateSnapshot(p.Snapshot, group, type, p.ObservedAt); return p;
     }
     internal static string ValidatePrinter(PrintDialog dialog)
     {
@@ -82,27 +103,29 @@ internal sealed class ControlledDepositIssuance : IDisposable
     private PendingDocumentIssue Read()
     {
         var p = JsonSerializer.Deserialize<PendingDocumentIssue>(File.ReadAllText(path), Json);
-        if (p is null || p.StaffId != staffId || p.RequestKey == Guid.Empty || p.GroupId <= 0 || !HashValid(p.ExpectedHash) || string.IsNullOrWhiteSpace(p.PrinterName) ||
+        // Markers from v1 did not store a type; only itemization existed then.
+        if (p is not null && p.DocumentType is null) p = p with { DocumentType = ItemizationType };
+        if (p is null || p.DocumentType is not (ItemizationType or BinderType) || p.StaffId != staffId || p.RequestKey == Guid.Empty || p.GroupId <= 0 || !HashValid(p.ExpectedHash) || string.IsNullOrWhiteSpace(p.PrinterName) ||
             p.Stage is not ("request" or "spooling" or "outcome") || (p.Stage == "outcome" && (p.Outcome is not ("submitted" or "unknown" or "not_submitted" or "failed") || p.Detail is null)))
             throw new InvalidDataException("Invalid issuance recovery marker; administrator review required.");
         return p;
     }
     private DocumentIssue Validate(DocumentIssue? i, PendingDocumentIssue p)
     {
-        if (i is null || !i.TestOnly || i.DocumentType != "deposit_itemization" || i.StaffId != staffId || i.RequestKey != p.RequestKey || i.GroupId != p.GroupId || i.SnapshotHash != p.ExpectedHash || i.PrinterName != p.PrinterName || i.IssuanceId <= 0 || i.RevisionNo <= 0 || i.IssuanceNo <= 0 || i.SessionId <= 0 || string.IsNullOrWhiteSpace(i.StaffName) || i.IssuedAt == default || i.Outcome is not ("pending" or "submitted" or "unknown" or "not_submitted" or "failed"))
+        if (i is null || !i.TestOnly || i.DocumentType != p.DocumentType || i.StaffId != staffId || i.RequestKey != p.RequestKey || i.GroupId != p.GroupId || i.SnapshotHash != p.ExpectedHash || i.PrinterName != p.PrinterName || i.IssuanceId <= 0 || i.RevisionNo <= 0 || i.IssuanceNo <= 0 || i.SessionId <= 0 || string.IsNullOrWhiteSpace(i.StaffName) || i.IssuedAt == default || i.Outcome is not ("pending" or "submitted" or "unknown" or "not_submitted" or "failed"))
             throw new InvalidDataException("Issuance identity mismatch; recovery retained.");
-        ValidateSnapshot(i.Snapshot, p.GroupId); return i;
+        ValidateSnapshot(i.Snapshot, p.GroupId, p.DocumentType!, i.IssuedAt); return i;
     }
     private static string KeyPath(PendingDocumentIssue p) => $"/pos/document-issuances/by-key/{p.RequestKey:D}";
     private async Task<DocumentIssue?> Lookup(PendingDocumentIssue p)
     {
-        RequireActor(); using var r = await Http.GetAsync(KeyPath(p));
+        RequireActor(p.DocumentType!); using var r = await Http.GetAsync(KeyPath(p));
         if (r.StatusCode == HttpStatusCode.NotFound) return null;
         r.EnsureSuccessStatusCode(); return Validate(await r.Content.ReadFromJsonAsync<DocumentIssue>(Json), p);
     }
     private async Task<DocumentIssue?> Issue(PendingDocumentIssue p, bool fresh)
     {
-        RequireActor(); using var r = await Http.PostAsJsonAsync($"/pos/deposits/{p.GroupId}/itemization/issue", new { p.RequestKey, p.ExpectedHash, p.PrinterName }, Json);
+        RequireActor(p.DocumentType!); using var r = await Http.PostAsJsonAsync($"/pos/deposits/{p.GroupId}/{Route(p.DocumentType!)}/issue", new { p.RequestKey, p.ExpectedHash, p.PrinterName }, Json);
         if (r.StatusCode == HttpStatusCode.Conflict)
         {
             // Only the exact server stale-preview rejection is conclusive. Payload conflicts retain marker.
@@ -115,24 +138,28 @@ internal sealed class ControlledDepositIssuance : IDisposable
     }
     private async Task<string> Finish(PendingDocumentIssue p, DocumentIssue i)
     {
-        RequireActor();
+        RequireActor(p.DocumentType!);
         if (i.Outcome == "pending")
         {
             using var r = await Http.PostAsJsonAsync(KeyPath(p) + "/outcome", new { p.Outcome, p.Detail }, Json);
             r.EnsureSuccessStatusCode(); i = Validate(await r.Content.ReadFromJsonAsync<DocumentIssue>(Json), p);
         }
         if (i.Outcome == "pending" || (p.Stage == "outcome" && (i.Outcome != p.Outcome || i.OutcomeDetail != p.Detail))) throw new InvalidDataException("Outcome mismatch; administrator review required.");
-        File.Delete(path); return $"REV-{i.RevisionNo:000} · ISS-{i.IssuanceNo:000}: {i.Outcome.Replace('_',' ')}. Physical delivery not confirmed.";
+        File.Delete(path); return $"{i.DocumentType} · REV-{i.RevisionNo:000} · ISS-{i.IssuanceNo:000}: {i.Outcome.Replace('_', ' ')}. Physical delivery not confirmed.";
     }
     internal async Task<string> Print(DocumentPreview preview, string printer, Func<DocumentIssue, Action> prepare)
     {
-        RequireActor(); if (HasPending) throw new InvalidOperationException("Recover previous issuance first.");
-        var p = new PendingDocumentIssue(staffId, Guid.NewGuid(), preview.Snapshot.Document.GroupId, preview.SnapshotHash, printer, "request");
+        string type = preview.Snapshot.DocumentType;
+        RequireActor(type); if (HasIndependentPending) throw new InvalidOperationException("Recover independent binder issuance from Print Binder first."); if (HasPending) throw new InvalidOperationException("Recover previous issuance first.");
+        if (!preview.TestOnly || !HashValid(preview.SnapshotHash)) throw new InvalidDataException("Invalid preview.");
+        long group = preview.Snapshot.DepositSnapshot.Document.GroupId;
+        ValidateSnapshot(preview.Snapshot, group, type, preview.ObservedAt);
+        var p = new PendingDocumentIssue(staffId, Guid.NewGuid(), group, preview.SnapshotHash, printer, "request", DocumentType: type);
         Save(p); var i = await Issue(p, true);
         if (i is null) return "Document changed; no issuance created. Review and print again.";
         if (i.Replayed || i.Outcome != "pending") throw new InvalidOperationException("Existing issuance recovered unexpectedly; no print submitted.");
         Action spool;
-        try { RequireActor(); spool = prepare(i); }
+        try { RequireActor(p.DocumentType!); spool = prepare(i); RequireActor(p.DocumentType!); }
         catch (Exception) { p = p with { Stage = "outcome", Outcome = "not_submitted", Detail = "Document rendering or printer validation failed before spool call." }; Save(p); return await Finish(p, i); }
         // Persist before calling the external spooler. A crash here is conservatively unknown.
         p = p with { Stage = "spooling" }; Save(p);
@@ -142,14 +169,14 @@ internal sealed class ControlledDepositIssuance : IDisposable
     }
     internal async Task<string> Recover()
     {
-        RequireActor(); var p = Read(); var i = await Lookup(p);
+        var p = Read(); RequireActor(p.DocumentType!); var i = await Lookup(p);
         if (i is null)
         {
             if (p.Stage != "request") throw new InvalidDataException("Committed issuance missing; administrator review required.");
             // A 404 alone cannot prove an in-flight issue did not commit. Exact retry serializes with it.
             i = await Issue(p, false); if (i is null) return "Stale issuance rejected; no print submitted.";
         }
-        if (i.Outcome != "pending" && p.Stage != "outcome") { File.Delete(path); return $"Recovered ISS-{i.IssuanceNo:000}: {i.Outcome}. No print repeated."; }
+        if (i.Outcome != "pending" && p.Stage != "outcome") { File.Delete(path); return $"Recovered {i.DocumentType} ISS-{i.IssuanceNo:000}: {i.Outcome}. No print repeated."; }
         if (p.Stage != "outcome")
         {
             p = p.Stage == "spooling" ? p with { Stage = "outcome", Outcome = "unknown", Detail = "Interrupted around spool submission; delivery unknown. No automatic reprint." }
