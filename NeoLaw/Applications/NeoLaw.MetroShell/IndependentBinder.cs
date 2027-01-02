@@ -31,9 +31,10 @@ internal sealed record DailyBinderHistoryItem([property: JsonPropertyName("packe
     [property: JsonPropertyName("issuance_count")] int IssuanceCount, [property: JsonPropertyName("pending_count")] int PendingCount,
     [property: JsonPropertyName("latest_outcome")] string LatestOutcome)
 {
-    public string Label => $"BP-{PacketId:000000} · {CreatedAt.ToLocalTime():MM/dd/yyyy HH:mm} · {ReceiptCount} receipts · {LatestOutcome.Replace('_',' ')}";
+    public string Label => $"BP-{PacketId:000000} · {CreatedAt.ToLocalTime():MM/dd/yyyy HH:mm} · {ReceiptCount} receipts · {LatestOutcome.Replace('_', ' ')}";
 }
 internal sealed record DailyBinderHistory(bool TestOnly, DailyBinderHistoryItem[] Items);
+internal sealed record DailyBinderPrintResult(string Message, bool Submitted);
 
 // Uses the existing deposit document session.lock; independent and legacy recovery markers
 // are distinct, mutually exclusive for new printing, and never automatically spool on recovery.
@@ -62,7 +63,22 @@ internal sealed class IndependentBinderIssuance : IDisposable
     private static bool HashValid(string? s) => s is { Length: 64 } && s.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
     internal async Task<DailyBinderQueue> Queue()
     {
-        RequireActor(); var q = await Http.GetFromJsonAsync<DailyBinderQueue>(Root + "/queue", Json);
+        RequireActor(); return await ReadQueue();
+    }
+    // Passive KPI read: does not acquire the controlled print lease or create a recovery marker.
+    internal static async Task<DailyBinderQueue> ReadQueue(System.Threading.CancellationToken ct = default)
+    {
+        var q = await Http.GetFromJsonAsync<DailyBinderQueue>(Root + "/queue", Json, ct);
+        return ValidateQueue(q);
+    }
+    // Background polling must not use the financial transport or throw for ordinary outages.
+    internal static async Task<DailyBinderQueue?> ReadPassiveQueue(System.Threading.CancellationToken ct)
+    {
+        var q = await TickXLogin.ReadPassiveBinderQueueAsync<DailyBinderQueue>(ct);
+        return q is null ? null : ValidateQueue(q);
+    }
+    private static DailyBinderQueue ValidateQueue(DailyBinderQueue? q)
+    {
         if (q is null || !q.TestOnly || q.Items is null || q.OutstandingCount != q.Items.Length || q.ReadyCount != q.Items.Count(x => x.QueueStatus == "ready") || q.WaitingCount != q.OutstandingCount - q.ReadyCount || q.PendingIssuanceCount < 0 || q.Items.Any(x => x.ReceiptId <= 0 || x.ReceiptNumber <= 0 || x.QueueStatus is not ("ready" or "awaiting_deposit" or "review_fund")) || q.Items.Select(x => x.ReceiptId).Distinct().Count() != q.Items.Length)
             throw new InvalidDataException("Invalid binder queue response.");
         return q;
@@ -121,7 +137,7 @@ internal sealed class IndependentBinderIssuance : IDisposable
         { File.Delete(path); throw new InvalidOperationException($"Binder issuance rejected (HTTP {(int)r.StatusCode}); no print submitted."); }
         r.EnsureSuccessStatusCode(); return Validate(await r.Content.ReadFromJsonAsync<DailyBinderIssue>(Json), p);
     }
-    private async Task<string> Finish(DailyBinderPending p, DailyBinderIssue i)
+    private async Task<DailyBinderPrintResult> Finish(DailyBinderPending p, DailyBinderIssue i)
     {
         RequireActor();
         if (i.Outcome == "pending")
@@ -130,19 +146,19 @@ internal sealed class IndependentBinderIssuance : IDisposable
             r.EnsureSuccessStatusCode(); i = Validate(await r.Content.ReadFromJsonAsync<DailyBinderIssue>(Json), p);
         }
         if (i.Outcome == "pending" || (p.Stage == "outcome" && (i.Outcome != p.Outcome || i.OutcomeDetail != p.Detail))) throw new InvalidDataException("Outcome mismatch; administrator review required.");
-        File.Delete(path); return $"BP-{i.PacketId:000000} · ISS-{i.IssuanceNo:000}: {i.Outcome.Replace('_',' ')}. Physical delivery not confirmed.";
+        File.Delete(path); return new DailyBinderPrintResult($"BP-{i.PacketId:000000} · ISS-{i.IssuanceNo:000}: {i.Outcome.Replace('_', ' ')}. Physical delivery not confirmed.", i.Outcome == "submitted");
     }
-    internal async Task<string> Print(DailyBinderPreview preview, string printer, Func<DailyBinderIssue, Action> prepare)
+    internal async Task<DailyBinderPrintResult> Print(DailyBinderPreview preview, string printer, Func<DailyBinderIssue, Task<Action>> prepare)
     {
         RequireActor(); if (HasPending || HasLegacyPending) throw new InvalidOperationException("Recover previous document issuance first.");
         if (!preview.TestOnly || !HashValid(preview.SnapshotHash)) throw new InvalidDataException("Invalid binder preview.");
         IndependentBinderRenderer.Validate(preview.Snapshot, preview.ObservedAt);
         var p = new DailyBinderPending(staffId, Guid.NewGuid(), preview.PacketId, preview.SnapshotHash, printer, "request");
         Save(p); var i = await Issue(p, true);
-        if (i is null) return "Binder changed or prior issuance pending. No new issuance created; refresh and review.";
+        if (i is null) return new DailyBinderPrintResult("Binder changed or prior issuance pending. No new issuance created; refresh and review.", false);
         if (i.Replayed || i.Outcome != "pending") throw new InvalidOperationException("Existing issuance recovered unexpectedly; no print submitted.");
         Action spool;
-        try { RequireActor(); spool = prepare(i); RequireActor(); }
+        try { RequireActor(); spool = await prepare(i); RequireActor(); }
         catch (Exception) { p = p with { Stage = "outcome", Outcome = "not_submitted", Detail = "Document rendering or printer validation failed before spool call." }; Save(p); return await Finish(p, i); }
         p = p with { Stage = "spooling" }; Save(p);
         try { spool(); p = p with { Stage = "outcome", Outcome = "submitted", Detail = "PrintDocument returned; physical delivery not confirmed." }; }
@@ -164,6 +180,6 @@ internal sealed class IndependentBinderIssuance : IDisposable
                 : p with { Stage = "outcome", Outcome = "not_submitted", Detail = "Recovered before spool attempt; no print submitted." };
             Save(p);
         }
-        return await Finish(p, i);
+        return (await Finish(p, i)).Message;
     }
 }

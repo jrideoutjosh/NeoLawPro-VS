@@ -138,35 +138,38 @@ internal static class DepositItemization
         doc.Validate(); var branding = ReceiptDocumentRenderer.ReadBranding();
         var window = new Window { Owner = owner, Title = $"{doc.GroupLabel} · Deposit itemization · TEST ONLY", Width = 850, Height = 790, MaxHeight = SystemParameters.WorkArea.Height, MaxWidth = SystemParameters.WorkArea.Width, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Brushes.White, Foreground = Brushes.Black };
         var panel = new DockPanel(); var top = new StackPanel { Margin = new Thickness(10) }; var buttons = new WrapPanel();
-        var print = new Button { Content = "Issue & print…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) }; var close = new Button { Content = "Close", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
-        var ticketProof = new Button { Content = "Bank ticket proof…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
-        var evidence = new Button { Content = "Bank acknowledgment…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
-        evidence.Click += (_, _) => DepositEvidence.Show(window, doc);
-        var recover = new Button { Content = "Recover issuance…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) }; buttons.Children.Add(print); buttons.Children.Add(recover); buttons.Children.Add(ticketProof); buttons.Children.Add(evidence); var refresh = new Button { Content = "Refresh return status", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) }; buttons.Children.Add(refresh); buttons.Children.Add(close); top.Children.Add(buttons);
-
-        var sheets = new Button { Content = "Individual Activity Sheets…", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4), Visibility = IndividualTrustActivity.EligibleFund(doc.Fund) ? Visibility.Visible : Visibility.Collapsed };
-        buttons.Children.Insert(buttons.Children.IndexOf(close), sheets);
-        var packet = new Button { Content = "Legacy binder packet…", Visibility = Visibility.Collapsed, Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 4) };
-        buttons.Children.Insert(buttons.Children.IndexOf(close), packet);
+        Button ActionButton(string label) { var b = new Button { Content = label, Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 6, 4) }; buttons.Children.Add(b); return b; }
+        var print = ActionButton("Print Itemization…");
+        var recover = ActionButton("Resume interrupted print…");
+        var refresh = ActionButton("Refresh");
+        // Supporting documents stay accessible without competing with the primary print action.
+        var menu = new Menu { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4) };
+        var documents = new MenuItem { Header = "Other documents ▾", Padding = new Thickness(10, 5, 10, 5) }; menu.Items.Add(documents); buttons.Children.Add(menu);
+        var ticketProof = new MenuItem { Header = "Bank deposit slip (test proof)…" };
+        var sheets = new MenuItem { Header = "Individual activity sheets…", Visibility = IndividualTrustActivity.EligibleFund(doc.Fund) ? Visibility.Visible : Visibility.Collapsed };
+        documents.Items.Add(ticketProof); documents.Items.Add(sheets);
+        var close = ActionButton("Close"); top.Children.Add(buttons);
         var status = Text("Checking deposit return status…", 12); top.Children.Add(status); DockPanel.SetDock(top, Dock.Top); panel.Children.Add(top);
-        var viewer = new DocumentViewer { Zoom = 75 }; panel.Children.Add(viewer); window.Content = panel;
+        var viewer = new NeoLaw.SharedUI.PagedDocumentPreview { Zoom = 75 };
+        var host = new Grid(); host.Children.Add(viewer); panel.Children.Add(host); window.Content = panel;
+        var progress = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        progress.Children.Add(new NeoLaw.SharedUI.MetroProgressRing());
+        progress.Children.Add(new TextBlock { Text = "Preparing document…", Foreground = Brushes.White, Margin = new Thickness(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Center });
+        var overlay = new Border { Background = new SolidColorBrush(Color.FromRgb(22, 35, 53)), Child = progress, Visibility = Visibility.Collapsed }; host.Children.Add(overlay);
         FinancialCorrections.BlockViewerPrinting(window);
         using var issuance = new ControlledDepositIssuance();
-        CorrectionDepositReview? review = null; DocumentPreview? preview = null; bool busy = false, packetMode = false;
-        if (packetMode) window.Title = $"{doc.GroupLabel} · Binder packet · TEST ONLY";
-        string CurrentType() => packetMode ? ControlledDepositIssuance.BinderType : ControlledDepositIssuance.ItemizationType;
-        FixedDocument Render(DocumentSnapshot snapshot, DateTimeOffset at, DocumentIssue? issue = null) => packetMode
-            ? BinderPacket.Build(snapshot, branding, at, issue)
-            : Build(snapshot.Document, branding, snapshot.CorrectionReview, at, issue);
+        CorrectionDepositReview? review = null; DocumentPreview? preview = null; bool busy = false;
+        string CurrentType() => ControlledDepositIssuance.ItemizationType;
+        FixedDocument Render(DocumentSnapshot snapshot, DateTimeOffset at, DocumentIssue? issue = null) => Build(snapshot.Document, branding, snapshot.CorrectionReview, at, issue);
         void Enable()
         {
             print.IsEnabled = !busy && issuance.CanPrintType(CurrentType()) && !issuance.HasPending && !issuance.HasIndependentPending && preview != null && viewer.Document != null;
-            print.Content = packetMode ? "Issue & print binder packet…" : "Issue & print…";
-            packet.Content = packetMode ? "Deposit itemization…" : "Binder packet…";
-            packet.IsEnabled = !busy && (packetMode || (issuance.CanPrintType(ControlledDepositIssuance.BinderType) && IndividualTrustActivity.EligibleFund(doc.Fund)));
+            print.Content = "Print Itemization…";
+            recover.Visibility = issuance.HasPending ? Visibility.Visible : Visibility.Collapsed;
+            menu.IsEnabled = !busy;
             recover.IsEnabled = !busy && issuance.CanPrint && issuance.HasPending;
             ticketProof.IsEnabled = !busy && review != null && review.Returns.Length == 0;
-            refresh.IsEnabled = evidence.IsEnabled = close.IsEnabled = !busy;
+            refresh.IsEnabled = close.IsEnabled = !busy;
             sheets.IsEnabled = !busy && review != null && IndividualTrustActivity.EligibleFund(doc.Fund);
         }
         async System.Threading.Tasks.Task Check()
@@ -182,22 +185,20 @@ internal static class DepositItemization
             }
             else
             {
-                if (packetMode) throw new InvalidOperationException("Binder packet authorization required.");
                 review = await FinancialCorrections.LoadDeposit(doc);
                 viewer.Document = Build(doc, branding, review, DateTimeOffset.Now);
             }
-            status.Text = (packetMode ? $"Binder packet · {preview!.Snapshot.Receipts!.Length} receipt worksheets · retain previously completed sheets. " : "") + (review.Returns.Length == 0 ? "Current itemization · bank reconciliation pending." : "Subsequent returns shown · bank review required. Bank ticket blocked.")
+            status.Text = (review.Returns.Length == 0 ? "Current itemization · bank reconciliation pending." : "Subsequent returns shown · bank review required. Bank ticket blocked.")
                 + (issuance.HasPending ? " Unresolved issuance: use Recover issuance before printing." : issuance.HasIndependentPending ? " Recover independent binder issuance from the Deposits ribbon." : !issuance.CanPrint ? " Read-only: printing not authorized." : " Preview — not issued.");
         }
         async System.Threading.Tasks.Task Run(Func<System.Threading.Tasks.Task> action)
         {
-            if (busy) return; busy = true; Enable();
-            try { await action(); }
+            if (busy) return; busy = true; Enable(); overlay.Visibility = Visibility.Visible;
+            try { await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background); await action(); }
             catch (Exception ex) { preview = null; review = null; viewer.Document = null; status.Text = ex.Message + (issuance.HasPending ? " Exact issuance retained. Recover before printing; do not reprint blindly." : " Refresh before retrying."); }
-            finally { busy = false; Enable(); }
+            finally { overlay.Visibility = Visibility.Collapsed; busy = false; Enable(); }
         }
         refresh.Click += async (_, _) => await Run(Check); window.Loaded += async (_, _) => await Run(Check);
-        packet.Click += async (_, _) => await Run(async () => { packetMode = !packetMode; window.Title = $"{doc.GroupLabel} · {(packetMode ? "Binder packet" : "Deposit itemization")} · TEST ONLY"; await Check(); });
         window.Closing += (_, e) => { if (busy) e.Cancel = true; };
         ticketProof.Click += async (_, _) => await Run(async () => { await Check(); if (review!.Returns.Length == 0) { DepositTicketProof.Show(window, doc); await Check(); } });
         sheets.Click += async (_, _) => await Run(async () => { await Check(); IndividualTrustActivity.Show(window, doc); await Check(); });

@@ -13,7 +13,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace NeoLaw.MetroShell;
@@ -57,41 +56,15 @@ public sealed class PaymentInstrumentDraft
 
 public partial class MainWindow : Window
 {
-    private sealed class TileInfo
-    {
-        public required string Id { get; init; }
-        public required string Label { get; set; }
-        public required string Icon { get; init; }
-        public required string Color { get; init; }
-        public required string Size { get; set; } // standard, wide, small
-        public string? Hint { get; init; }
-        public List<TileInfo>? Members { get; set; }
-        public bool IsFolder => Members is { Count: > 0 };
-    }
-
-    private readonly List<TileInfo> _commands =
-    [
-        new() { Id = "new", Label = "New receipt", Icon = "＋", Color = "#185A75", Size = "standard", Hint = "Open a fresh draft" },
-        new() { Id = "clear", Label = "Clear", Icon = "↺", Color = "#285373", Size = "small" },
-        new() { Id = "find", Label = "Find", Icon = "⌕", Color = "#285373", Size = "small" },
-        new() { Id = "print", Label = "Print", Icon = "▤", Color = "#285373", Size = "small" },
-        new() { Id = "reprint", Label = "Reprint", Icon = "⎙", Color = "#285373", Size = "small" },
-        new() { Id = "tenders", Label = "Payment instruments", Icon = "▦", Color = "#145E61", Size = "wide", Hint = "Cash  ·  Check  ·  Card" },
-        new() { Id = "deposits", Label = "Deposits", Icon = "▣", Color = "#235C58", Size = "standard", Hint = "2 to prepare" },
-        new() { Id = "approvals", Label = "Approvals", Icon = "✓", Color = "#6C562F", Size = "standard", Hint = "3 awaiting review" }
-    ];
-
     private readonly ObservableCollection<PaymentInstrumentDraft> _tenders = new();
     private readonly ObservableCollection<ReceiptAllocationDraft> _allocations = new();
-    private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromSeconds(6) };
-    private readonly List<FrameworkElement> _liveBackFaces = [];
+    private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly List<(string Name, string Icon, string Detail, string Color)> _workspaces =
     [
-        ("Receipts", "▤", "New & recent", "#1E6381"),
-        ("Deposits", "▣", "2 awaiting", "#196B64"),
-        ("Trust ledger", "≡", "Balances", "#594B80"),
-        ("Approvals", "✓", "3 pending", "#80612E"),
-        ("Closeout", "◷", "Session", "#335471")
+        ("Receipts", "▤", "New & current", "#1E6381"),
+        ("Receipt history", "≡", "Find / reprint", "#335471"),
+        ("Deposits", "▣", "Prepare / history", "#196B64"),
+        ("Print binder", "▤", "Outstanding", "#185A75")
     ];
     // Prototype directory integration: the connector listens on loopback only.
     private static readonly HttpClient DirectoryHttp = new(TickXLogin.CreateProtectedHandler())
@@ -123,11 +96,7 @@ public partial class MainWindow : Window
     private double _unpinnedMinHeight;
     private double _ribbonHeightAdded;
     private bool _navCompact;
-    private bool _liveRevealed;
     private string _currentTab = "Home";
-    private Point _dragOrigin;
-    private TileInfo? _dragSource;
-    private int _folderSequence;
 
     // Stored rows are earlier entries in a compound receipt. The visible editors
     // are the final (or only) entries and are never implicitly inserted twice.
@@ -238,7 +207,8 @@ public partial class MainWindow : Window
                 ShowRibbon(false);
         };
         Deactivated += (_, _) => { if (!_ribbonPinned) ShowRibbon(false); };
-        _liveTimer.Tick += (_, _) => { RevealLiveTiles(); RefreshReceiptDate(); };
+        _liveTimer.Tick += async (_, _) => { RefreshReceiptDate(); await RefreshKpisAsync(); };
+        Activated += async (_, _) => await RefreshKpisAsync();
         _liveTimer.Start();
         RenderRibbon();
         RenderNavigation();
@@ -249,7 +219,8 @@ public partial class MainWindow : Window
         {
             if (!await InitializePostingAsync()) return;
             _healthTimer.Start();
-            _ = PollHealthAsync();
+            await PollHealthAsync();
+            _ = RefreshKpisAsync();
             _ = PollPostingHealthAsync();
             _draftTransition = true; IsEnabled = false;
             try { await LoadAttorneysAsync(); }
@@ -258,7 +229,12 @@ public partial class MainWindow : Window
             _draftTimer.Start();
         };
         _draftTimer.Tick += async (_, _) => await AutosaveDraftAsync();
-        _healthTimer.Tick += async (_, _) => await Task.WhenAll(PollHealthAsync(), PollPostingHealthAsync());
+        _healthTimer.Tick += async (_, _) =>
+        {
+            if (_healthBusy) return;
+            await PollHealthAsync();
+            await PollPostingHealthAsync();
+        };
         Closed += (_, _) => { _healthTimer.Stop(); _draftTimer.Stop(); _liveTimer.Stop(); _healthLifetime.Cancel(); _postingLease?.Dispose(); };
         Closing += OnDraftWindowClosing;
     }
@@ -393,227 +369,75 @@ public partial class MainWindow : Window
     private void RenderRibbon()
     {
         RibbonTiles.Children.Clear();
-        _liveBackFaces.Clear();
-        if (_currentTab == "Deposits")
+        void Add(string label, string glyph, string color, Action action)
         {
-            foreach (var tile in new[] {
-                new TileInfo { Id = "prepare-deposit", Label = "Prepare deposit", Icon = "▣", Color = "#235C58", Size = "standard" },
-                new TileInfo { Id = "daily-binder", Label = "Print Binder", Icon = "▤", Color = "#185A75", Size = "standard" },
-                new TileInfo { Id = "binder-history", Label = "Binder History", Icon = "≡", Color = "#285373", Size = "standard" } })
-            {
-                var button = CreateTile(tile, false, true);
-                button.ToolTip = tile.Label;
-                RibbonTiles.Children.Add(button);
-            }
-            return;
+            var face = new StackPanel { Margin = new Thickness(9) };
+            face.Children.Add(new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 31, Foreground = Brushes.White });
+            face.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) });
+            var button = new Button { Width = 116, Height = 116, Background = MakeBrush(color), BorderThickness = new Thickness(0), Padding = new Thickness(0), Content = face, Margin = new Thickness(0, 0, 5, 0), Style = (Style)FindResource("PlainButton"), ToolTip = label };
+            button.Click += (_, _) => { if (!_ribbonPinned) ShowRibbon(false); action(); };
+            RibbonTiles.Children.Add(button);
         }
-        var i = 0;
-        while (i < _commands.Count)
+        if (_currentTab is "Home" or "Receipt")
         {
-            // Four quarter-size tiles occupy one standard 2x2 footprint.
-            if (_commands[i].Size == "small")
-            {
-                var small = _commands.Skip(i).TakeWhile(t => t.Size == "small").Take(4).ToList();
-                var columns = new Grid { Width = 116, Height = 116, Margin = new Thickness(0, 0, 5, 0) };
-                columns.ColumnDefinitions.Add(new ColumnDefinition());
-                columns.ColumnDefinitions.Add(new ColumnDefinition());
-                columns.RowDefinitions.Add(new RowDefinition());
-                columns.RowDefinitions.Add(new RowDefinition());
-                for (int j = 0; j < small.Count; j++)
-                {
-                    var button = CreateTile(small[j], true);
-                    button.Margin = new Thickness(0, 0, 4, 4);
-                    Grid.SetColumn(button, j % 2);
-                    Grid.SetRow(button, j / 2);
-                    columns.Children.Add(button);
-                }
-                RibbonTiles.Children.Add(columns);
-                i += small.Count;
-            }
-            else
-            {
-                RibbonTiles.Children.Add(CreateTile(_commands[i], false));
-                i++;
-            }
+            Add("New receipt", "＋", "#185A75", () => { Navigate("Receipts"); RequestClearReceipt(); });
+            Add("Receipt history", "≡", "#285373", () => ReceiptHistory_Click(this, new RoutedEventArgs()));
         }
-    }
-
-    private Button CreateTile(TileInfo tile, bool small, bool inFolder = false)
-    {
-        var wide = tile.Size == "wide" && !inFolder;
-        var width = small ? 54 : wide ? 234 : 116;
-        var height = small ? 54 : 116;
-        var face = new Grid { ClipToBounds = true };
-        var front = new StackPanel { Margin = small ? new Thickness(4) : new Thickness(9), VerticalAlignment = VerticalAlignment.Stretch };
-        front.Children.Add(new TextBlock
+        if (_currentTab is "Home" or "Deposits")
         {
-            Text = tile.IsFolder ? "▦" : tile.Icon,
-            FontFamily = new FontFamily("Segoe UI Symbol"),
-            FontSize = small ? 20 : 31,
-            Foreground = Brushes.White,
-            HorizontalAlignment = small ? HorizontalAlignment.Center : HorizontalAlignment.Left
-        });
-        if (!small)
-        {
-            front.Children.Add(new TextBlock { Text = tile.Label, FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 0) });
-            if (!string.IsNullOrEmpty(tile.Hint))
-                front.Children.Add(new TextBlock { Text = tile.Hint, FontSize = 10, Foreground = MakeBrush("#C2D9DF"), Margin = new Thickness(0, 4, 0, 0) });
+            Add("Prepare deposit", "▣", "#235C58", () => OpenDepositBuilder_Click(this, new RoutedEventArgs()));
+            Add("Print Binder", "▤", "#185A75", () => OpenIndependentBinder(false));
+            if (_currentTab == "Deposits") Add("Binder History", "≡", "#285373", () => OpenIndependentBinder(true));
         }
-        else
-            ToolTipService.SetToolTip(face, tile.Label);
-        face.Children.Add(front);
-        if (!small && tile.Hint is not null && !inFolder)
-        {
-            var shade = new Border
-            {
-                Background = MakeBrush("#263D50"),
-                RenderTransform = new TranslateTransform(0, 120),
-                Child = new StackPanel
-                {
-                    Margin = new Thickness(9, 15, 9, 5),
-                    Children =
-                    {
-                        new TextBlock { Text = tile.Label.ToUpperInvariant(), FontSize = 10, Foreground = MakeBrush("#A9CBD6") },
-                        new TextBlock { Text = tile.Hint, FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 0) },
-                        new TextBlock { Text = "Live tile reveal · sample", FontSize = 10, Foreground = MakeBrush("#A9CBD6"), Margin = new Thickness(0, 7, 0, 0) }
-                    }
-                }
-            };
-            face.Children.Add(shade);
-            _liveBackFaces.Add(shade);
-        }
-        var button = new Button
-        {
-            Width = width,
-            Height = height,
-            Background = MakeBrush(tile.Color),
-            BorderBrush = MakeBrush("#456072"),
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(0),
-            Content = face,
-            Margin = inFolder ? new Thickness(0, 0, 6, 6) : new Thickness(0, 0, 5, 0),
-            Style = (Style)FindResource("PlainButton"),
-            Tag = tile,
-            AllowDrop = !inFolder,
-            ToolTip = small ? tile.Label + " · drag to folder" : "Drag to rearrange or make a folder"
-        };
-        button.Click += (_, _) => ExecuteTile(tile);
-        if (!inFolder)
-        {
-            button.PreviewMouseLeftButtonDown += (s, e) =>
-            {
-                _dragSource = tile;
-                _dragOrigin = e.GetPosition(this);
-            };
-            button.PreviewMouseMove += (s, e) =>
-            {
-                if (e.LeftButton != MouseButtonState.Pressed || _dragSource != tile) return;
-                if ((e.GetPosition(this) - _dragOrigin).Length < SystemParameters.MinimumHorizontalDragDistance + 3) return;
-                DragDrop.DoDragDrop(button, new DataObject(typeof(TileInfo), tile), DragDropEffects.Move);
-                _dragSource = null;
-            };
-            button.DragOver += (s, e) =>
-            {
-                e.Effects = e.Data.GetDataPresent(typeof(TileInfo)) ? DragDropEffects.Move : DragDropEffects.None;
-                e.Handled = true;
-            };
-            button.Drop += (s, e) =>
-            {
-                if (e.Data.GetData(typeof(TileInfo)) is TileInfo source && !ReferenceEquals(source, tile))
-                    GroupTiles(source, tile);
-                e.Handled = true;
-            };
-        }
-        return button;
-    }
-
-    private void GroupTiles(TileInfo source, TileInfo target)
-    {
-        if (!_commands.Contains(source) || !_commands.Contains(target)) return;
-        var destination = _commands.IndexOf(target);
-        _commands.Remove(source);
-        if (target.IsFolder)
-        {
-            target.Members!.Add(source);
-        }
-        else
-        {
-            var folder = new TileInfo
-            {
-                Id = "folder-" + ++_folderSequence,
-                Label = "Command folder",
-                Icon = "▦",
-                Size = "standard",
-                Color = "#375A72",
-                Members = [target, source],
-                Hint = "2 commands"
-            };
-            _commands[_commands.IndexOf(target)] = folder;
-        }
-        RenderRibbon();
-        StatusText.Text = "Tile folder created · click it to open";
-    }
-
-    private void RibbonBlank_Drop(object sender, DragEventArgs e)
-    {
-        if (e.Data.GetData(typeof(TileInfo)) is TileInfo tile && _commands.Remove(tile))
-        {
-            _commands.Add(tile);
-            RenderRibbon();
-            StatusText.Text = "Command moved to end of ribbon";
-        }
-        e.Handled = true;
-    }
-
-    private void ExecuteTile(TileInfo tile)
-    {
-        if (tile.IsFolder)
-        {
-            FolderTitle.Text = tile.Label.ToUpperInvariant();
-            FolderChildren.Children.Clear();
-            foreach (var member in tile.Members!) FolderChildren.Children.Add(CreateTile(member, false, true));
-            FolderOverlay.Visibility = Visibility.Visible;
-            return;
-        }
-        switch (tile.Id)
-        {
-            case "new": Navigate("Receipts"); RequestClearReceipt(); break;
-            case "clear": RequestClearReceipt(); break;
-            case "find": Navigate("Receipts"); ClientInput.Focus(); break;
-            case "deposits": Navigate("Deposits"); break;
-            case "prepare-deposit": OpenDepositBuilder_Click(this, new RoutedEventArgs()); break;
-            case "daily-binder": OpenIndependentBinder(false); break;
-            case "binder-history": OpenIndependentBinder(true); break;
-            case "approvals": Navigate("Approvals"); break;
-            case "tenders": Navigate("Receipts"); MethodInput.Focus(); break;
-            case "print":
-            case "reprint": StatusText.Text = "Printing is not connected in the UI prototype"; break;
-            default: StatusText.Text = tile.Label + " · demonstration command"; break;
-        }
-        if (FolderOverlay.Visibility == Visibility.Visible) FolderOverlay.Visibility = Visibility.Collapsed;
     }
     private void OpenIndependentBinder(bool history)
     {
         if (_postingBusy || _pendingPosting is not null || _draftTransition || !RequireConnector("Binder")) return;
-        try { IndependentBinderWindow.Show(this, history); }
-        catch (Exception ex) { MessageBox.Show(this, "Binder unavailable: " + ex.Message, "TickX", MessageBoxButton.OK, MessageBoxImage.Warning); }
-    }
-    private void CloseFolder_Click(object sender, RoutedEventArgs e) => FolderOverlay.Visibility = Visibility.Collapsed;
-
-    private void RevealLiveTiles()
-    {
-        _liveRevealed = !_liveRevealed;
-        foreach (var shade in _liveBackFaces)
+        try
         {
-            if (shade.RenderTransform is not TranslateTransform transform) continue;
-            var animation = new DoubleAnimation
-            {
-                To = _liveRevealed ? 0 : 120,
-                Duration = TimeSpan.FromMilliseconds(290),
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            transform.BeginAnimation(TranslateTransform.YProperty, animation);
+            if (IndependentBinderWindow.Show(this, history))
+                StatusText.Text = "Binder submitted to printer · verify printed pages.";
         }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Binder: " + ex.GetType().Name); ShowMetroMessage("Binder unavailable", "Unable to open binder. Any existing print recovery record has been retained."); }
+        finally { _ = RefreshKpisAsync(); }
+    }
+
+    private bool _kpiBusy;
+    private void ClearKpis(string reason)
+    {
+        KpiOutstandingValue.Text = KpiWaitingValue.Text = KpiReadyValue.Text = "—";
+        KpiOutstandingDetail.Text = KpiWaitingDetail.Text = KpiReadyDetail.Text = reason;
+        KpiOutstandingTile.ToolTip = KpiWaitingTile.ToolTip = KpiReadyTile.ToolTip = reason;
+    }
+    private async Task RefreshKpisAsync()
+    {
+        if (_healthLifetime.IsCancellationRequested) return;
+        if (!_serviceReady || !TickXLogin.ConnectorReachable) { ClearKpis("Unavailable"); return; }
+        var actor = TickXLogin.Current;
+        if (actor is null || !new[] { "receipt.read", "deposit.read", "deposit.print" }.All(actor.Permissions.Contains)) { ClearKpis("Unavailable"); return; }
+        if (_kpiBusy) return;
+        _kpiBusy = true;
+        try
+        {
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(_healthLifetime.Token);
+            budget.CancelAfter(TimeSpan.FromSeconds(8));
+            var q = await IndependentBinderIssuance.ReadPassiveQueue(budget.Token);
+            if (_healthLifetime.IsCancellationRequested) return;
+            if (q is null || !_serviceReady || TickXLogin.Current?.SessionId != actor.SessionId) { ClearKpis("Unavailable"); return; }
+            int deposit = q.Items.Count(x => x.QueueStatus == "awaiting_deposit");
+            int review = q.Items.Count(x => x.QueueStatus == "review_fund");
+            KpiOutstandingValue.Text = q.OutstandingCount.ToString("N0");
+            KpiWaitingValue.Text = deposit.ToString("N0");
+            KpiReadyValue.Text = q.ReadyCount.ToString("N0");
+            KpiOutstandingDetail.Text = review > 0 ? $"{review} need review" : "Receipts";
+            KpiWaitingDetail.Text = "Receipts";
+            KpiReadyDetail.Text = q.PendingIssuanceCount > 0 ? $"{q.PendingIssuanceCount} print pending" : "Receipts";
+            KpiOutstandingTile.ToolTip = $"{q.OutstandingCount} not yet assigned to a binder; {q.ReadyCount} ready, {deposit} awaiting physical deposit, {review} need fund review.";
+            KpiWaitingTile.ToolTip = "Receipts with at least one unreversed physical instrument awaiting preparation. Not an instrument count or bank balance.";
+            KpiReadyTile.ToolTip = $"{q.ReadyCount} receipts eligible for the next binder. {q.PendingIssuanceCount} unresolved print issuance(s). Check Binder History / recovery before reprinting.";
+        }
+        catch (Exception ex) { if (!_healthLifetime.IsCancellationRequested) ClearKpis("Unavailable"); System.Diagnostics.Debug.WriteLine("KPI read: " + ex.GetType().Name); }
+        finally { _kpiBusy = false; }
     }
 
     private void RenderNavigation()
@@ -622,21 +446,22 @@ public partial class MainWindow : Window
         foreach (var (name, icon, detail, color) in _workspaces)
         {
             var body = new Grid();
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(43) });
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            body.ClipToBounds = true;
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(_navCompact ? 1 : 29, _navCompact ? GridUnitType.Star : GridUnitType.Pixel) });
+            if (!_navCompact) body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             body.Children.Add(new TextBlock
             {
                 Text = icon,
                 Foreground = MakeBrush("#D2E4F3"),
-                FontSize = 23,
+                FontSize = _navCompact ? 23 : 19,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             });
             if (!_navCompact)
             {
-                var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                labels.Children.Add(new TextBlock { Text = name, FontSize = 12, FontWeight = FontWeights.SemiBold });
-                labels.Children.Add(new TextBlock { Text = detail, FontSize = 10, Foreground = MakeBrush("#9CADBE") });
+                var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, ClipToBounds = true };
+                labels.Children.Add(new TextBlock { Text = name == "Receipt history" ? "History" : name, FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+                labels.Children.Add(new TextBlock { Text = name == "Deposits" ? "Prepare / view" : detail, FontSize = 10, Foreground = MakeBrush("#9CADBE"), TextTrimming = TextTrimming.CharacterEllipsis });
                 Grid.SetColumn(labels, 1);
                 body.Children.Add(labels);
             }
@@ -654,7 +479,17 @@ public partial class MainWindow : Window
                 ToolTip = name
             };
             var target = name;
-            button.Click += (_, _) => Navigate(target);
+            button.Click += (_, _) =>
+            {
+                if (!_ribbonPinned) ShowRibbon(false);
+                switch (target)
+                {
+                    case "Receipts": Navigate("Receipts"); break;
+                    case "Receipt history": ReceiptHistory_Click(this, new RoutedEventArgs()); break;
+                    case "Deposits": OpenDepositBuilder_Click(this, new RoutedEventArgs()); break;
+                    case "Print binder": OpenIndependentBinder(false); break;
+                }
+            };
             NavigationStack.Children.Add(button);
         }
     }
@@ -1224,15 +1059,14 @@ public partial class MainWindow : Window
     }
 
     private void Receipts_Click(object sender, RoutedEventArgs e) => Navigate("Receipts");
-    private void Deposits_Click(object sender, RoutedEventArgs e) => Navigate("Deposits");
+    private void Deposits_Click(object sender, RoutedEventArgs e) => OpenDepositBuilder_Click(sender, e);
     private void Approvals_Click(object sender, RoutedEventArgs e) => Navigate("Approvals");
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         _skipRibbonClick = false;
         if (e.Key == Key.Escape)
         {
-            if (FolderOverlay.Visibility == Visibility.Visible) FolderOverlay.Visibility = Visibility.Collapsed;
-            else if (!_ribbonPinned) ShowRibbon(false);
+            if (!_ribbonPinned) ShowRibbon(false);
             e.Handled = true;
         }
         if (e.Key == Key.F2)
@@ -1353,6 +1187,11 @@ public partial class MainWindow : Window
         budget.CancelAfter(TimeSpan.FromSeconds(4));
         try
         {
+            if (!await TickXLogin.ProbeConnectorListenerAsync(budget.Token))
+            {
+                if (!_healthLifetime.IsCancellationRequested) SetHealth("Disconnected", "#EF969B", "Local connector is not listening.");
+                return;
+            }
             using var response = await ConnectorHealthHttp.GetAsync("/health/ready", budget.Token);
             if (_healthLifetime.IsCancellationRequested) return;
             if (response.StatusCode != System.Net.HttpStatusCode.OK && response.StatusCode != System.Net.HttpStatusCode.ServiceUnavailable)
@@ -1372,7 +1211,7 @@ public partial class MainWindow : Window
             SetHealth(ready ? "Connected" : "Service degraded", ready ? "#83D9A6" : "#EF969B", detail);
         }
         catch (OperationCanceledException) when (_healthLifetime.IsCancellationRequested) { }
-        catch (HttpRequestException) { SetHealth("Disconnected", "#EF969B", "Local connector did not respond successfully."); }
+        catch (HttpRequestException) { TickXLogin.MarkConnectorUnavailable(); SetHealth("Disconnected", "#EF969B", "Local connector did not respond successfully."); }
         catch (OperationCanceledException) { SetHealth("Health timeout", "#EF969B", "Local readiness check exceeded its time budget."); }
         catch (Exception) { SetHealth("Health unknown", "#E6CAA0", "Unable to interpret the readiness response."); }
         finally { _healthBusy = false; }
@@ -1382,6 +1221,8 @@ public partial class MainWindow : Window
     {
         bool wasReady = _serviceReady;
         _serviceReady = label == "Connected";
+        if (!_serviceReady) ClearKpis("Unavailable");
+        else if (!wasReady) _ = RefreshKpisAsync();
         if (_serviceReady && !wasReady)
             _nextSaveRetry = DateTimeOffset.MinValue;
         HealthStatusText.Text = label;
@@ -1394,7 +1235,7 @@ public partial class MainWindow : Window
     // Protected requests still validate the session and handle transport failures.
     private bool RequireConnector(string operation, bool showDialog = true)
     {
-        if (_serviceReady && !_healthLifetime.IsCancellationRequested) return true;
+        if (_serviceReady && TickXLogin.ConnectorReachable && !_healthLifetime.IsCancellationRequested) return true;
         const string message = "NeoLaw services are unavailable. Restore the connector and wait for Connected, then retry. Existing work has been retained.";
         StatusText.Text = operation + " unavailable · connector not ready";
         if (showDialog) ShowMetroMessage(operation, message);
@@ -1561,7 +1402,7 @@ public partial class MainWindow : Window
 
     private async Task AutosaveDraftAsync()
     {
-        if (!_postingInitialized || _postingBusy || _pendingPosting is not null || _draftTransition || _draftOperationError is not null || !_selectedClientId.HasValue || _draftGate.CurrentCount == 0 || !_serviceReady || DateTimeOffset.UtcNow < _nextSaveRetry) return;
+        if (!_postingInitialized || _postingBusy || _pendingPosting is not null || _draftTransition || _draftOperationError is not null || !_selectedClientId.HasValue || _draftGate.CurrentCount == 0 || !_serviceReady || !TickXLogin.ConnectorReachable || DateTimeOffset.UtcNow < _nextSaveRetry) return;
         try { await SaveDraftAsync(); }
         catch (Exception ex) { ReportDraftFailure(ex); }
     }

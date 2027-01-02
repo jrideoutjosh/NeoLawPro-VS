@@ -1,6 +1,8 @@
 using System;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
+using System.Threading;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -23,6 +25,28 @@ internal static class TickXLogin
     private static volatile string? _token;
     private static long _workspaceStaffId;
     private static volatile bool _locked;
+    private static volatile bool _connectorReachable;
+    internal static bool ConnectorReachable => _connectorReachable;
+    internal static void MarkConnectorUnavailable() => _connectorReachable = false;
+
+    // A refused loopback connection is a SocketError result, not an exception.
+    // Only the readiness timer probes the listener; other background polls stand down.
+    internal static async Task<bool> ProbeConnectorListenerAsync(CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return false;
+        try
+        {
+            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            using var args = new SocketAsyncEventArgs { RemoteEndPoint = new IPEndPoint(IPAddress.Loopback, 8765) };
+            var result = new TaskCompletionSource<SocketError>(TaskCreationOptions.RunContinuationsAsynchronously);
+            args.Completed += (_, e) => result.TrySetResult(e.SocketError);
+            if (!socket.ConnectAsync(args)) result.TrySetResult(args.SocketError);
+            var error = await result.Task.WaitAsync(ct);
+            return _connectorReachable = error == SocketError.Success;
+        }
+        catch (SocketException) { return _connectorReachable = false; }
+        catch (OperationCanceledException) { return _connectorReachable = false; }
+    }
     private static bool _closing;
     private static System.Windows.Threading.DispatcherTimer? _monitor;
     internal static string DraftScope => $"staff:{_workspaceStaffId}";
@@ -38,9 +62,18 @@ internal static class TickXLogin
                 throw new InvalidOperationException("Unexpected TickX connector destination.");
             if (_locked || token is null) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            var response = await base.SendAsync(request, ct);
-            if (response.StatusCode == HttpStatusCode.Unauthorized) QueueSessionLock(token);
-            return response;
+            try
+            {
+                var response = await base.SendAsync(request, ct);
+                if (response.StatusCode == HttpStatusCode.Unauthorized) QueueSessionLock(token);
+                return response;
+            }
+            catch (HttpRequestException)
+            {
+                // A financial submission may have reached the server. Propagate
+                // the real failure so existing recovery logic retains the request.
+                MarkConnectorUnavailable(); throw;
+            }
         }
     }
     private static void QueueSessionLock(string token)
@@ -52,15 +85,20 @@ internal static class TickXLogin
 
     // Read-only readiness check: catch expected transport failures at the HTTP boundary.
     // Never synthesize an HTTP response for financial submissions or their recovery calls.
-    internal static async Task<T?> ReadPostingHealthAsync<T>() where T : class
+    internal static Task<T?> ReadPostingHealthAsync<T>() where T : class =>
+        ReadPassiveAsync<T>("/health/posting", CancellationToken.None);
+    internal static Task<T?> ReadPassiveBinderQueueAsync<T>(CancellationToken ct) where T : class =>
+        ReadPassiveAsync<T>("/pos/binder/queue", ct);
+    private static async Task<T?> ReadPassiveAsync<T>(string path, CancellationToken ct) where T : class
     {
         string? token = _token;
-        if (_locked || _closing || token is null) return null;
+        if (_locked || _closing || token is null || !ConnectorReachable || ct.IsCancellationRequested) return null;
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "/health/posting");
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            using var budget = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            budget.CancelAfter(TimeSpan.FromSeconds(5));
             using var response = await Http.SendAsync(request, budget.Token);
             if (_closing || _locked || token != _token) return null;
             if (response.StatusCode == HttpStatusCode.Unauthorized) { QueueSessionLock(token); return null; }
@@ -68,7 +106,7 @@ internal static class TickXLogin
             var result = await response.Content.ReadFromJsonAsync<T>(Json, budget.Token);
             return !_closing && !_locked && token == _token ? result : null;
         }
-        catch (HttpRequestException) { return null; }
+        catch (HttpRequestException) { MarkConnectorUnavailable(); return null; }
         catch (OperationCanceledException) { return null; }
         catch (JsonException) { return null; }
         catch (NotSupportedException) { return null; }
@@ -77,7 +115,7 @@ internal static class TickXLogin
     private static bool _polling;
     private static async Task ProbeAsync()
     {
-        if (_polling || _locked || _closing || _token is null) return;
+        if (_polling || _locked || _closing || _token is null || !ConnectorReachable) return;
         _polling = true;
         string token = _token;
         try
@@ -93,7 +131,7 @@ internal static class TickXLogin
                 if (session is null || session.StaffId != _workspaceStaffId || session.SessionId != Current?.SessionId) LockWorkspace();
             }
         }
-        catch (HttpRequestException) { }
+        catch (HttpRequestException) { MarkConnectorUnavailable(); }
         catch (OperationCanceledException) { }
         catch (JsonException) { LockWorkspace(); }
         finally { _polling = false; }
@@ -146,6 +184,7 @@ internal static class TickXLogin
             { await SignOutAsync(); return "Session identity could not be verified."; }
             if (expectedStaffId > 0 && info.StaffId != expectedStaffId) { await SignOutAsync(); return "Use the original operator account to unlock this workspace."; }
             Current = info;
+            _connectorReachable = true;
             return null;
         }
         catch (JsonException ex)

@@ -129,13 +129,13 @@ internal static class ReceiptDocumentRenderer
             PagePadding = new Thickness(42),
             ColumnWidth = 732
         };
-        void Line(string text, double size = 12, bool bold = false, TextAlignment align = TextAlignment.Left)
+        void Line(string text, double size = 12, bool bold = false, TextAlignment align = TextAlignment.Left, double indent = 0, double after = 3)
         {
             doc.Blocks.Add(new Paragraph(new Run(text))
             {
                 FontSize = size,
                 FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
-                Margin = new Thickness(0, 2, 0, 3),
+                Margin = new Thickness(indent, 2, 0, after),
                 TextAlignment = align
             });
         }
@@ -151,20 +151,20 @@ internal static class ReceiptDocumentRenderer
         Line(receipt.Corrected && !historical ? "ORIGINAL PAYMENT INSTRUMENTS" : "PAYMENT RECEIVED", 12, true);
         foreach (var i in receipt.Instruments)
         {
-            Line($"{i.Method}  —  {Money(i.Amount)}", 13, true);
-            if (receipt.Corrected && !historical) Line(InstrumentStatus(receipt, i.LineNo), 10, true);
-            Line("Received from: " + i.Payer + (i.ThirdParty ? " (third-party payer)" : ""));
+            Line($"{i.Method}  —  {Money(i.Amount)}", 13, true, indent: 8, after: 1);
+            if (receipt.Corrected && !historical) Line(InstrumentStatus(receipt, i.LineNo), 10, true, indent: 16, after: 1);
+            Line("Received from: " + i.Payer + (i.ThirdParty ? " (third-party payer)" : ""), indent: 16, after: 1);
             // Only check-like references appear on customer copies.
             if (!string.IsNullOrWhiteSpace(i.Reference) && i.Method is ("Check" or "Money Order" or "Cashier's Check"))
-                Line("Reference: " + i.Reference);
+                Line("Reference: " + i.Reference, indent: 16);
         }
         Line("ALLOCATION OF PAYMENT", 12, true);
         foreach (var a in receipt.Allocations)
         {
-            Line($"{a.Destination}  —  {Money(a.Amount)}  |  {a.Attorney}", 13, true);
-            Line(string.IsNullOrWhiteSpace(a.Matter) ? "Client account — no matter" : a.Matter);
-            Line(a.Purpose);
-            if (receipt.Corrected && !historical) Line("Remaining allocation credit: " + Money(Remaining(receipt, a.LineNo)), 11, true);
+            Line($"{a.Destination}  —  {Money(a.Amount)}  |  {a.Attorney}", 13, true, indent: 8, after: 1);
+            Line(string.IsNullOrWhiteSpace(a.Matter) ? "Client account — no matter" : a.Matter, indent: 16, after: 1);
+            if (!string.IsNullOrWhiteSpace(a.Purpose)) Line(a.Purpose, indent: 16);
+            if (receipt.Corrected && !historical) Line("Remaining allocation credit: " + Money(Remaining(receipt, a.LineNo)), 11, true, indent: 16);
         }
         Line((receipt.Corrected ? "ORIGINAL TOTAL   " : "TOTAL RECEIVED   ") + Money(receipt.Total), 20, true, TextAlignment.Right);
         if (receipt.Corrected && !historical)
@@ -406,12 +406,14 @@ public partial class MainWindow
         };
         var panel = new DockPanel { Margin = new Thickness(14) };
         var header = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-        header.Children.Add(new TextBlock { Text = "Search by receipt number, client, matter, payer, attorney initials, method, destination or YYYY-MM-DD", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+        header.Children.Add(new TextBlock { Text = "Find a posted receipt", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
         var actions = new WrapPanel();
-        var query = new TextBox { Width = 265, MaxLength = 200, Padding = new Thickness(5), Margin = new Thickness(0, 0, 8, 0) };
+        var query = new TextBox { Width = 265, MaxLength = 200, Padding = new Thickness(5), Margin = new Thickness(0, 0, 8, 0), ToolTip = "Receipt number, client, matter, payer, attorney initials, method, account or YYYY-MM-DD" };
         Button ButtonFor(string label) => new() { Content = label, Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 6, 0) };
         var search = ButtonFor("Search"); var older = ButtonFor("Older 100"); var preview = ButtonFor("Preview / reprint"); var corrections = ButtonFor("Financial corrections…");
-        actions.Children.Add(query); actions.Children.Add(search); actions.Children.Add(older); actions.Children.Add(preview); actions.Children.Add(corrections); header.Children.Add(actions);
+        var commands = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        commands.Children.Add(preview); commands.Children.Add(corrections); header.Children.Add(commands);
+        actions.Children.Add(query); actions.Children.Add(search); actions.Children.Add(older); header.Children.Add(actions);
         var status = new TextBlock { Margin = new Thickness(0, 6, 0, 0) }; header.Children.Add(status);
         DockPanel.SetDock(header, Dock.Top); panel.Children.Add(header);
         var list = new DataGrid
@@ -436,9 +438,19 @@ public partial class MainWindow
         Column("Receipt", "ReceiptNumber", 76, "000000"); Column("Date", "ReceiptDate", 89, "MM/dd/yyyy"); Column("Client", "ClientName", 1.5, flexible: true); Column("Posted by", "PostedByLabel", 1, flexible: true); Column("Account", "Destination", 77); Column("Original", "Total", 100, "C2"); Column("Reversed", "ReversedAmount", 100, "C2"); Column("Remaining", "RemainingAmount", 100, "C2"); Column("Status", "Status", 1, flexible: true);
         panel.Children.Add(list); window.Content = panel;
         ReceiptHistoryRow[] rows = Array.Empty<ReceiptHistoryRow>(); string activeQuery = ""; bool busy = false;
+        void UpdateCommands()
+        {
+            bool selected = !busy && list.SelectedItem is ReceiptHistoryRow;
+            search.IsEnabled = query.IsEnabled = !busy;
+            older.IsEnabled = !busy && rows.Length == 100;
+            preview.IsEnabled = selected;
+            corrections.IsEnabled = selected && TickXLogin.Current is { } actor && actor.Permissions.Contains("receipt.void") && actor.Permissions.Contains("instrument.return");
+        }
+        list.SelectionChanged += (_, _) => UpdateCommands();
+        UpdateCommands();
         async Task Load(bool next)
         {
-            if (busy) return; busy = true; search.IsEnabled = older.IsEnabled = preview.IsEnabled = corrections.IsEnabled = false;
+            if (busy) return; busy = true; UpdateCommands(); status.Text = "Loading receipts…";
             try
             {
                 string requested = next ? activeQuery : query.Text.Trim();
@@ -450,11 +462,23 @@ public partial class MainWindow
                 activeQuery = requested; rows = result; list.ItemsSource = rows; status.Text = $"{rows.Length} posted receipt(s) on this page · test database";
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Receipt history: " + ex.GetType().Name); status.Text = "History unavailable. No financial records changed."; }
-            finally { busy = false; search.IsEnabled = preview.IsEnabled = corrections.IsEnabled = true; older.IsEnabled = rows.Length == 100; }
+            finally { busy = false; UpdateCommands(); }
         }
         search.Click += async (_, _) => await Load(false); older.Click += async (_, _) => await Load(true);
-        preview.Click += async (_, _) => { if (busy || list.SelectedItem is not ReceiptHistoryRow row) return; busy = true; try { await OpenReceiptPreviewAsync(row.ReceiptNumber, true, window); } finally { busy = false; } };
-        corrections.Click += async (_, _) => { if (busy || list.SelectedItem is not ReceiptHistoryRow row) return; busy = true; try { FinancialCorrections.Show(window, row.ReceiptNumber); } catch (Exception ex) { MessageBox.Show(window, "Correction center unavailable: " + ex.Message, "Financial corrections", MessageBoxButton.OK, MessageBoxImage.Warning); } finally { busy = false; } await Load(false); };
+        async Task PreviewSelected()
+        {
+            if (busy || list.SelectedItem is not ReceiptHistoryRow row) return;
+            busy = true; UpdateCommands(); try { await OpenReceiptPreviewAsync(row.ReceiptNumber, true, window); } finally { busy = false; UpdateCommands(); }
+        }
+        preview.Click += async (_, _) => await PreviewSelected();
+        query.KeyDown += async (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { e.Handled = true; await Load(false); } };
+        list.MouseDoubleClick += async (_, e) =>
+        {
+            if (e.OriginalSource is not DependencyObject source) return;
+            // Avoid opening on a column header, scrollbar or blank area.
+            if (ItemsControl.ContainerFromElement(list, source) is DataGridRow) await PreviewSelected();
+        };
+        corrections.Click += async (_, _) => { if (!corrections.IsEnabled || busy || list.SelectedItem is not ReceiptHistoryRow row) return; busy = true; UpdateCommands(); try { FinancialCorrections.Show(window, row.ReceiptNumber); } catch (Exception ex) { MessageBox.Show(window, "Correction center unavailable: " + ex.Message, "Financial corrections", MessageBoxButton.OK, MessageBoxImage.Warning); } finally { busy = false; UpdateCommands(); } await Load(false); };
         window.Loaded += async (_, _) => await Load(false);
         NeoLaw.SharedUI.NeoLawWindowTheme.Attach(window); window.ShowDialog();
     }

@@ -39,7 +39,7 @@ internal static class DepositTicketProof
         decimal.TryParse(text, NumberStyles.AllowDecimalPoint, Us, out amount) && amount >= 0 && decimal.Round(amount, 2) == amount;
     private static TextBlock Label(string text, double size = 12, bool bold = false) => new()
     { Text = text, FontSize = size, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, Foreground = Brushes.Black, TextWrapping = TextWrapping.Wrap };
-    internal static void Show(Window owner, DepositDocument doc)
+    internal static void Show(Window owner, DepositDocument doc, bool simple = false, Action<string>? printResult = null)
     {
         doc.Validate();
         var branding = ReceiptDocumentRenderer.ReadBranding();
@@ -58,6 +58,7 @@ internal static class DepositTicketProof
         var buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 6) }; controls.Children.Add(buttons);
         Button Btn(string s) { var b = new Button { Content = s, Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 6, 4) }; buttons.Children.Add(b); return b; }
         var verify = Btn("Save cash count"); var reload = Btn("Reload saved count"); var print = Btn("Print custom stock…"); var letter = Btn("Print letter calibration…"); var overflow = Btn("Print attached list…"); var close = Btn("Close");
+        if (simple) { fields.Visibility = Visibility.Collapsed; verify.Visibility = Visibility.Collapsed; letter.Visibility = Visibility.Collapsed; reload.Content = "Retry loading count"; print.Content = "Print deposit slip (proof)…"; }
         var viewer = new DocumentViewer { Zoom = 85 }; root.Children.Add(viewer); window.Content = root;
         // Never allow the viewer's toolbar or Ctrl+P to bypass cash/media checks.
         CommandManager.AddPreviewCanExecuteHandler(window, (_, e) =>
@@ -65,6 +66,7 @@ internal static class DepositTicketProof
         CommandManager.AddPreviewExecutedHandler(window, (_, e) =>
         { if (e.Command == ApplicationCommands.Print) e.Handled = true; });
         decimal currency = 0, coin = 0;
+        bool customSubmitted = false, attachmentSubmitted = false;
         bool loaded = false, busy = false; string? returnWarning = null; DepositCashCount? saved = null;
         window.Closing += (_, e) => { if (busy) e.Cancel = true; };
         bool Verified() => TryCash(bills.Text, out currency) && TryCash(coins.Text, out coin)
@@ -74,7 +76,7 @@ internal static class DepositTicketProof
         {
             print.IsEnabled = letter.IsEnabled = overflow.IsEnabled = false;
             bills.IsReadOnly = coins.IsReadOnly = !loaded || busy || saved != null;
-            reload.IsEnabled = !busy; close.IsEnabled = !busy; verify.IsEnabled = false;
+            reload.Visibility = !simple || (!loaded && !busy) ? Visibility.Visible : Visibility.Collapsed; reload.IsEnabled = !busy; close.IsEnabled = !busy; verify.IsEnabled = false;
             bool verified = Verified();
             try
             {
@@ -82,7 +84,7 @@ internal static class DepositTicketProof
                 bool confirmed = returnWarning == null && loaded && !busy && verified && saved != null && saved.Currency == currency && saved.Coins == coin;
                 verify.IsEnabled = returnWarning == null && loaded && !busy && verified && saved == null;
                 print.IsEnabled = letter.IsEnabled = confirmed;
-                overflow.IsEnabled = confirmed && doc.Items.Count(x => x.Method != "Cash") > MaxChecks;
+                overflow.IsEnabled = confirmed && doc.Items.Count(x => x.Method != "Cash") > MaxChecks; if (simple) overflow.Visibility = doc.Items.Count(x => x.Method != "Cash") > MaxChecks ? Visibility.Visible : Visibility.Collapsed;
                 status.Text = returnWarning ?? (!loaded ? "Load saved cash count before printing." : saved != null ? "Cash count saved. Proof only; use actual-size printing." : verified ? "Cash count agrees. Save cash count to enable printing." : "Enter counted currency and coins. Printing remains disabled until saved.");
             }
             catch (Exception ex) { viewer.Document = null; status.Text = "Proof unavailable: " + ex.Message; }
@@ -130,6 +132,9 @@ internal static class DepositTicketProof
                 if (!attachment && doc.Items.Count(x => x.Method != "Cash") > MaxChecks && MessageBox.Show(window, "This ticket includes an attached-list subtotal. Print the separate attached list as well. Continue?", "Overflow list required", MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes) return;
                 var review = await FinancialCorrections.LoadDeposit(doc); if (review.Returns.Length > 0) { returnWarning = review.Warning + " Printing blocked."; result = returnWarning; loaded = false; return; }
                 dialog.PrintTicket = chosen!; dialog.PrintDocument(fixedDoc.DocumentPaginator, $"NeoLaw TEST {doc.GroupLabel} deposit ticket proof"); result = "Proof print job submitted; saved cash count and deposit unchanged.";
+                if (!calibration && !attachment) customSubmitted = true;
+                if (attachment) attachmentSubmitted = true;
+                if (customSubmitted) printResult?.Invoke(doc.Items.Count(x => x.Method != "Cash") > MaxChecks && !attachmentSubmitted ? "Deposit slip submitted; print the required attached list too." : "Deposit slip proof submitted. Verify the printed output; continue to binder when ready.");
             }
             catch (Exception ex) { result = "Print not completed: " + ex.Message; }
             finally { busy = false; Refresh(); if (result != null) status.Text = result; }

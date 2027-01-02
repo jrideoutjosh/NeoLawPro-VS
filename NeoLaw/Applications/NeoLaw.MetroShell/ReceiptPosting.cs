@@ -65,8 +65,13 @@ public partial class MainWindow
 
     private async Task PollPostingHealthAsync()
     {
-        if (!_postingInitialized || _postingHealthBusy || _healthLifetime.IsCancellationRequested ||
-            Environment.TickCount64 < _nextPostingHealthPoll) return;
+        if (!_postingInitialized || _postingHealthBusy || _healthLifetime.IsCancellationRequested) return;
+        if (!_serviceReady || !TickXLogin.ConnectorReachable)
+        {
+            _postingReady = false; _nextPostingHealthPoll = 0; _postingHealthFailures = 0;
+            RefreshPostingControls(); return;
+        }
+        if (Environment.TickCount64 < _nextPostingHealthPoll) return;
         _postingHealthBusy = true;
         bool wasReady = _postingReady;
         try { _postingReady = await CheckPostingReadyAsync(); }
@@ -94,7 +99,7 @@ public partial class MainWindow
     private void RefreshPostingControls()
     {
         if (PostReceiptButton is null) return;
-        bool ready = !_allowClose && _postingInitialized && _postingReady && _serviceReady && !_postingBusy && !_draftTransition && _pendingPosting is null && _draftOperationError is null;
+        bool ready = !_allowClose && _postingInitialized && _postingReady && _serviceReady && TickXLogin.ConnectorReachable && !_postingBusy && !_draftTransition && _pendingPosting is null && _draftOperationError is null;
         PostReceiptButton.IsEnabled = ready && ValidateReceiptDraft() is null;
         PostReceiptButton.ToolTip = _pendingPosting is not null ? "Verify the preceding receipt before continuing." :
             _postingBusy ? "Posting is underway." : !_serviceReady || !_postingReady ? "Financial service unavailable. Check test posting readiness." :
@@ -234,7 +239,7 @@ public partial class MainWindow
             if (!_allowClose && !_selectedClientId.HasValue) ClientInput.Focus();
             var previewNumber = _receiptPreviewAfterPost;
             _receiptPreviewAfterPost = null;
-            if (!_allowClose && previewNumber.HasValue) await OpenReceiptPreviewAsync(previewNumber.Value, false);
+            if (!_allowClose && previewNumber.HasValue) { _ = RefreshKpisAsync(); await OpenReceiptPreviewAsync(previewNumber.Value, false); }
         }
     }
 

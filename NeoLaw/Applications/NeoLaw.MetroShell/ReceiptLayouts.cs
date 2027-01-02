@@ -79,18 +79,22 @@ internal static class ReceiptLayouts
         p.Children.Add(Text(r.Corrected && !historical ? "ORIGINAL PAYMENT INSTRUMENTS" : "PAYMENT RECEIVED", 10, true));
         foreach (var i in r.Instruments)
         {
-            Pair(p, i.Method, ReceiptDocumentRenderer.Money(i.Amount), 12, true);
-            if (r.Corrected && !historical) p.Children.Add(Text(ReceiptDocumentRenderer.InstrumentStatus(r, i.LineNo), 10, true));
-            p.Children.Add(Text("Received from: " + i.Payer + (i.ThirdParty ? " (third-party payer)" : ""), 11));
-            if (!string.IsNullOrWhiteSpace(i.Reference) && i.Method is ("Check" or "Money Order" or "Cashier's Check")) p.Children.Add(Text("Reference: " + i.Reference, 11));
+            var entry = new StackPanel { Margin = new Thickness(8, 0, 0, 2) }; p.Children.Add(entry);
+            var details = new StackPanel { Margin = new Thickness(8, 0, 0, 0) };
+            Pair(entry, i.Method, ReceiptDocumentRenderer.Money(i.Amount), 12, true); entry.Children.Add(details);
+            if (r.Corrected && !historical) details.Children.Add(Text(ReceiptDocumentRenderer.InstrumentStatus(r, i.LineNo), 10, true));
+            details.Children.Add(Text("Received from: " + i.Payer + (i.ThirdParty ? " (third-party payer)" : ""), 11));
+            if (!string.IsNullOrWhiteSpace(i.Reference) && i.Method is ("Check" or "Money Order" or "Cashier's Check")) details.Children.Add(Text("Reference: " + i.Reference, 11));
         }
         Rule(p); p.Children.Add(Text("ALLOCATION OF PAYMENT", 10, true));
         foreach (var a in r.Allocations)
         {
-            Pair(p, a.Destination + " · " + a.Attorney, ReceiptDocumentRenderer.Money(a.Amount), 12, true);
-            p.Children.Add(Text(string.IsNullOrWhiteSpace(a.Matter) ? "Client account — no matter" : a.Matter, 11));
-            if (!string.IsNullOrWhiteSpace(a.Purpose)) p.Children.Add(Text(a.Purpose, 11));
-            if (r.Corrected && !historical) Pair(p, "Remaining allocation credit", ReceiptDocumentRenderer.Money(ReceiptDocumentRenderer.Remaining(r, a.LineNo)), 11);
+            var entry = new StackPanel { Margin = new Thickness(8, 0, 0, 2) }; p.Children.Add(entry);
+            var details = new StackPanel { Margin = new Thickness(8, 0, 0, 0) };
+            Pair(entry, a.Destination + " · " + a.Attorney, ReceiptDocumentRenderer.Money(a.Amount), 12, true); entry.Children.Add(details);
+            details.Children.Add(Text(string.IsNullOrWhiteSpace(a.Matter) ? "Client account — no matter" : a.Matter, 11));
+            if (!string.IsNullOrWhiteSpace(a.Purpose)) details.Children.Add(Text(a.Purpose, 11));
+            if (r.Corrected && !historical) Pair(details, "Remaining allocation credit", ReceiptDocumentRenderer.Money(ReceiptDocumentRenderer.Remaining(r, a.LineNo)), 11);
         }
         Rule(p); Pair(p, r.Corrected ? "ORIGINAL TOTAL" : "TOTAL RECEIVED", ReceiptDocumentRenderer.Money(r.Total), 19, true);
         if (r.Corrected && !historical)
@@ -165,7 +169,9 @@ internal static class ReceiptLayouts
         var blocks = doc.Blocks.OfType<Paragraph>().ToArray();
         foreach (var p in blocks)
         {
-            p.Margin = new Thickness(0, 1, 0, 2);
+            // Retain structural indentation from the receipt renderer, including on narrow rolls.
+            double indent = p.Margin.Left * (thermal && size.Width < 250 ? 0.75 : 1);
+            p.Margin = new Thickness(indent, 1, 0, Math.Min(p.Margin.Bottom, 2));
             if (thermal) p.FontSize = Math.Min(p.FontSize, p.FontSize >= 20 ? 15 : 11);
         }
         // Insert logo as its own safe-sized block; in compact letter format it is upper left in the header grid.

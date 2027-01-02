@@ -6,6 +6,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)NeoLawWindowTheme.cs" Link="SharedUI\NeoLawWindowTheme.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)MetroProgressRing.cs" Link="SharedUI\MetroProgressRing.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)PagedDocumentPreview.cs" Link="SharedUI\PagedDocumentPreview.cs" />
     <Resource Include="$(NeoLawIconPath)" Link="Branding\App.ico" Condition="Exists('$(NeoLawIconPath)')" />
   </ItemGroup>
 </Project>

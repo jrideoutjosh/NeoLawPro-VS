@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:sys="clr-namespace:System;assembly=mscorlib"
-        Title="NeoLaw — TrusteX POS" Width="900" Height="756"
+        Title="NeoLaw — TickX" Width="900" Height="756"
         MinWidth="880" MinHeight="726" WindowStartupLocation="CenterScreen"
         Background="#0B1019" FontFamily="Segoe UI" FontSize="12"
         PreviewKeyDown="Window_PreviewKeyDown">
@@ -271,18 +271,18 @@
                 <StackPanel Grid.Column="0" Orientation="Horizontal">
                     <!-- Reserved Backstage entry. Disabled until actual backstage is implemented;
                          existing Home ribbon remains usable. -->
-                    <Button Content="File" IsEnabled="False" ToolTip="NeoLaw Backstage — future module"
+                    <Button Content="File" Visibility="Collapsed" IsEnabled="False" ToolTip="NeoLaw Backstage — future module"
                             Style="{StaticResource PlainButton}" Background="#1B3148"
                             BorderThickness="0" Padding="11,6" Margin="0,0,2,0"/>
                     <Button Content="Home" Tag="Home" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
                             Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
-                    <Button Content="Receipt" Tag="Receipt" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
+                    <Button Content="Receipts" Tag="Receipt" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
                             Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
                     <Button Content="Deposits" Tag="Deposits" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
                             Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
-                    <Button Content="Tools" Tag="Tools" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
+                    <Button Content="Tools" Visibility="Collapsed" Tag="Tools" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
                             Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
-                    <Button Content="View" Tag="View" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
+                    <Button Content="View" Visibility="Collapsed" Tag="View" Style="{StaticResource PlainButton}" Background="Transparent" BorderThickness="0" Padding="11,6"
                             Click="Tab_Click" MouseDoubleClick="Tab_DoubleClick"/>
                 </StackPanel>
                 <!-- A compact pin glyph replaces the prototype's instruction and PIN label. -->
@@ -332,36 +332,29 @@
                     <TextBlock Grid.Column="1" Text="● DRAFT" Foreground="#7DC9A0" VerticalAlignment="Center" FontWeight="SemiBold"/>
                 </Grid>
 
-                <!-- Fixed-footprint 2x1 Metro tiles: no proportional stretching across the window. -->
+                <!-- Read-only binder queue indicators; commands are on the ribbon and navigation. -->
                 <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,2,0,5" VerticalAlignment="Top">
-                    <Button Width="118" Height="56" Margin="0,0,6,0" Padding="7,4"
-                            Style="{StaticResource PlainButton}" Background="{StaticResource MetroMoney}" BorderThickness="0" Click="ReceiptHistory_Click">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="RECEIPT HISTORY" FontSize="10" Foreground="#A5C6D8"/>
-                                <TextBlock Text="Browse" FontSize="17" FontWeight="SemiBold"/>
-                            </StackPanel>
-                            <TextBlock Grid.Column="1" Text="▤" FontSize="19" VerticalAlignment="Center" Foreground="#7CAECD"/>
-                        </Grid>
-                    </Button>
-                    <Button Width="118" Height="56" Margin="0,0,6,0" Padding="7,4"
-                            Style="{StaticResource PlainButton}" Background="{StaticResource MetroMoney}" BorderThickness="0" Click="OpenDepositBuilder_Click">
+                    <Border x:Name="KpiOutstandingTile" Width="118" Height="56" Margin="0,0,6,0" Padding="7,3" Background="#25694A">
                         <StackPanel>
-                            <TextBlock Text="DEPOSIT BUILDER" FontSize="10" Foreground="#B1D3CA"/>
-                            <TextBlock Text="Prepare" FontSize="19" FontWeight="SemiBold"/>
+                            <TextBlock Text="OUTSTANDING" FontSize="10" Foreground="#E0E9F0"/>
+                            <TextBlock x:Name="KpiOutstandingValue" Text="—" FontSize="19" FontWeight="SemiBold" Foreground="White"/>
+                            <TextBlock x:Name="KpiOutstandingDetail" Text="Receipts" FontSize="10" Foreground="#E0E9F0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
-                    </Button>
-                    <Button Width="118" Height="56" Padding="7,4"
-                            Style="{StaticResource PlainButton}" Background="{StaticResource MetroSystem}" BorderThickness="0" Click="Approvals_Click">
+                    </Border>
+                    <Border x:Name="KpiWaitingTile" Width="118" Height="56" Margin="0,0,6,0" Padding="7,3" Background="#394858">
                         <StackPanel>
-                            <TextBlock Text="APPROVALS" FontSize="10" Foreground="#DBCAAA"/>
-                            <TextBlock Text="—" FontSize="19" FontWeight="SemiBold"/>
+                            <TextBlock Text="AWAITING DEPOSIT" FontSize="10" Foreground="#E0E9F0"/>
+                            <TextBlock x:Name="KpiWaitingValue" Text="—" FontSize="19" FontWeight="SemiBold" Foreground="White"/>
+                            <TextBlock x:Name="KpiWaitingDetail" Text="Receipts" FontSize="10" Foreground="#E0E9F0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
-                    </Button>
+                    </Border>
+                    <Border x:Name="KpiReadyTile" Width="118" Height="56" Margin="0,0,6,0" Padding="7,3" Background="#245C86">
+                        <StackPanel>
+                            <TextBlock Text="BINDER READY" FontSize="10" Foreground="#E0E9F0"/>
+                            <TextBlock x:Name="KpiReadyValue" Text="—" FontSize="19" FontWeight="SemiBold" Foreground="White"/>
+                            <TextBlock x:Name="KpiReadyDetail" Text="Receipts" FontSize="10" Foreground="#E0E9F0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
                 <Grid Grid.Row="2" ClipToBounds="True">
@@ -840,23 +833,11 @@
 
         <!-- Unpinned ribbon overlays the workspace; pinned ribbon occupies its own row. -->
         <Border x:Name="RibbonFlyout" Grid.Row="2" Grid.RowSpan="2" VerticalAlignment="Top" Height="145" Background="#142337"
-                BorderBrush="#2D4A60" BorderThickness="0,0,0,2" Panel.ZIndex="20" Visibility="Collapsed"
-                AllowDrop="True" Drop="RibbonBlank_Drop">
+                BorderBrush="#2D4A60" BorderThickness="0,0,0,2" Panel.ZIndex="20" Visibility="Collapsed">
             <Grid Margin="12,8">
                 <WrapPanel x:Name="RibbonTiles" HorizontalAlignment="Left" VerticalAlignment="Top"/>
             </Grid>
         </Border>
 
-        <!-- Metro tile folder: opens in a flat overlay, without another window. -->
-        <Border x:Name="FolderOverlay" Grid.Row="3" Grid.ColumnSpan="2" Background="#D800050D" Panel.ZIndex="40" Visibility="Collapsed">
-            <Border Background="#16263A" BorderBrush="#44809C" BorderThickness="1" Width="495" MaxHeight="410"
-                    HorizontalAlignment="Center" VerticalAlignment="Center" Padding="18">
-                <DockPanel>
-                    <Button DockPanel.Dock="Top" Content="✕  CLOSE FOLDER" Click="CloseFolder_Click" Style="{StaticResource PlainButton}" HorizontalAlignment="Right" Margin="0,0,0,14"/>
-                    <TextBlock x:Name="FolderTitle" DockPanel.Dock="Top" Text="COMMAND FOLDER" FontSize="21" Margin="0,0,0,20"/>
-                    <WrapPanel x:Name="FolderChildren"/>
-                </DockPanel>
-            </Border>
-        </Border>
     </Grid>
 </Window>
